@@ -55,13 +55,14 @@ const { boot, check, done } = require('./stageb/boot');
         assert.strictEqual(page.headers['x-content-type-options'], 'nosniff');
         assert.match(page.headers['content-security-policy'], /default-src 'self'; script-src 'self'/);
         assert.match(page.headers['content-security-policy'], /object-src 'none'/);
-        assert.strictEqual(page.headers['cache-control'], 'public, max-age=0, must-revalidate');
+        // no-transform (11-29): Cloudflare adds no analytics script to a hosted page (the tenant CSP refused it).
+        assert.strictEqual(page.headers['cache-control'], 'public, max-age=0, must-revalidate, no-transform');
         assert.match(page.headers.etag, /^"[0-9a-f]{64}"$/);
         assert.strictEqual(page.headers['set-cookie'], undefined, 'tenant responses never set cookies');
         assert.strictEqual(page.headers['x-openvibe-deploy'], d1.id);
         const js = await t.get('alice.openvibe.website', '/assets/app.3f2a9c1b.js');
         assert.strictEqual(js.headers['content-type'], 'text/javascript; charset=utf-8');
-        assert.strictEqual(js.headers['cache-control'], 'public, max-age=31536000, immutable');
+        assert.strictEqual(js.headers['cache-control'], 'public, max-age=31536000, immutable', 'only pages say no-transform');
         const svg = await t.get('alice.openvibe.website', '/img/logo.svg');
         assert.strictEqual(svg.headers['content-type'], 'image/svg+xml');
         const cname = await t.get('alice.openvibe.website', '/CNAME');

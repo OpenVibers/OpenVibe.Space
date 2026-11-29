@@ -163,6 +163,12 @@ function scratchWrapper(html, { expiresAt = null } = {}) {
 </body></html>`;
 }
 
+/** A Cache-Control that also asks proxies to leave the body as it is (no injected scripts). */
+function noTransform(cache) {
+    const c = String(cache || '');
+    return /(^|,)\s*no-transform\s*(,|$)/i.test(c) ? c : (c ? `${c}, no-transform` : 'no-transform');
+}
+
 function baseHeaders(res, { sandbox = false, scratch = false } = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', scratch ? SCRATCH_CSP : TENANT_CSP);
@@ -269,7 +275,10 @@ function createTenantServer({ store, config, blobs, takedowns = null, siteConfig
         const etag = `"${row.sha256}"`;
         res.setHeader('ETag', etag);
         res.setHeader('Content-Type', row.content_type);
-        res.setHeader('Cache-Control', cache);
+        // A page is no-transform (11-29): Cloudflare in front of the tenant domain otherwise adds its analytics script to
+        // every HTML page it proxies, the tenant CSP (script-src 'self') refuses it, and every hosted site logged a CSP
+        // error. The page is served as it was uploaded.
+        res.setHeader('Cache-Control', /^text\/html\b/i.test(String(row.content_type || '')) ? noTransform(cache) : cache);
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('X-OpenVibe-Deploy', deployId);
         const inm = req.headers['if-none-match'];
@@ -438,7 +447,7 @@ function createTenantServer({ store, config, blobs, takedowns = null, siteConfig
         if (page && page.project_id === site.project_id) return send(req, res, site, page, { status: 404, cache: 'no-cache' });
         res.statusCode = 404;
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Cache-Control', noTransform('no-cache'));
         const body = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found</title>`
             + '<style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:12vh auto;padding:0 1rem;color:#1f2937}small{color:#6b7280}</style></head>'
             + `<body><h1>Not found</h1><p>${reason === 'no-deploy' ? 'This site has not published anything yet.' : 'There is no page at this address.'}</p><small>Hosted on OpenVibe.Space</small></body></html>`;
