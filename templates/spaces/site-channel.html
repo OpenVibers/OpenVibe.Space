@@ -46,6 +46,19 @@
   .thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 40%, var(--card)), var(--card)); }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }
   .card:hover .thumb img { transform: scale(1.04); }
+  .thumb::after { content: ""; position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
+      background: rgba(0, 0, 0, .45) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7l9 5-9 5z' fill='white'/%3E%3C/svg%3E") center / 26px no-repeat;
+      opacity: 0; transform: scale(.85); transition: opacity .2s ease, transform .2s ease; }
+  .card:hover .thumb::after, .card:focus-visible .thumb::after { opacity: 1; transform: none; }
+  /* The example channel's pictures (the gallery's preview runs no script): little scenes, replaced by your own. */
+  .thumb.s1 { background: linear-gradient(180deg, #ffb36b 0 38%, #ff7a8a 38% 52%, #3b2a6b 52% 100%), #3b2a6b; }
+  .thumb.s1::before { content: ""; position: absolute; left: 58%; bottom: 48%; width: 18%; aspect-ratio: 1; border-radius: 50%; background: #ffe3a3; box-shadow: 0 0 40px #ffd27a; }
+  .thumb.s2 { background: radial-gradient(60% 50% at 30% 70%, #79d98c, transparent 70%), radial-gradient(50% 40% at 75% 60%, #4fb5a8, transparent 70%), linear-gradient(180deg, #a6e1ff, #ecf9ff 60%, #8fd18a 60%); }
+  .thumb.s3 { background: repeating-linear-gradient(90deg, #2a2440 0 12px, #3a3358 12px 24px), #2a2440; }
+  .thumb.s3::before { content: ""; position: absolute; left: 8%; right: 8%; top: 46%; height: 18%; border-radius: 6px; background: linear-gradient(90deg, #ff6b6b, #ffd166 30%, #06d6a0 60%, #4cc9ff); box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
+  .thumb.s4 { background: linear-gradient(160deg, #ffd166, #ef476f); }
+  .thumb.s5 { background: linear-gradient(160deg, #06d6a0, #118ab2); }
+  .thumb.s6 { background: linear-gradient(160deg, #8b6cff, #ff7aa8); }
   .len { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, .72); color: #fff; font-size: .78rem; font-weight: 700; }
   .card b { font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .card small { color: var(--muted); }
@@ -58,9 +71,10 @@
       border: 1px solid var(--line); text-decoration: none; font-weight: 650; }
   .links small { color: var(--muted); font-weight: 500; }
   .empty { color: var(--muted); }
-  footer { padding: 28px 0 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  footer { padding: 28px 16px 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  @media (min-width: 900px) { .row { grid-auto-columns: calc((100% - 42px) / 4); } }
   @media (max-width: 720px) { .about { grid-template-columns: 1fr; } .status { grid-template-columns: 1fr; } .btn { width: 100%; } .who { grid-template-columns: 1fr; justify-items: center; text-align: center; } .meta { justify-content: center; } .row { grid-auto-columns: 78%; } }
-  @media (prefers-reduced-motion: reduce) { .is-live .dot { animation: none; } .thumb img { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .is-live .dot { animation: none; } .thumb img, .thumb::after { transition: none; } }
 </style>
 </head>
 <body>
@@ -88,17 +102,17 @@
   <section aria-labelledby="videos-h">
     <h2 id="videos-h">Latest streams <a id="videos-all" href="https://openvibe.live/">All of them</a></h2>
     <div class="grid" id="videos">
-      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">2:14:08</span></div><b>Building a lighthouse on a tiny island</b><small>2 days ago · 312 views</small></a>
-      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">1:48:51</span></div><b>Viewers pick the colours: the cozy village</b><small>5 days ago · 268 views</small></a>
-      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">3:02:10</span></div><b>The longest train in Tiny Worlds</b><small>9 days ago · 441 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb s1"><span class="len">2:14:08</span></div><b>Building a lighthouse on a tiny island</b><small>2 days ago · 312 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb s2"><span class="len">1:48:51</span></div><b>Viewers pick the colours: the cozy village</b><small>5 days ago · 268 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb s3"><span class="len">3:02:10</span></div><b>The longest train in Tiny Worlds</b><small>9 days ago · 441 views</small></a>
     </div>
   </section>
   <section aria-labelledby="clips-h">
     <h2 id="clips-h">Clips</h2>
     <div class="row" id="clips">
-      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">0:30</span></div><b>The lighthouse falls over (again)</b><small>1,021 views</small></a>
-      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">0:24</span></div><b>Chat names the cat</b><small>876 views</small></a>
-      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">0:41</span></div><b>A perfect bridge, first try</b><small>655 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb s4"><span class="len">0:30</span></div><b>The lighthouse falls over (again)</b><small>1,021 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb s5"><span class="len">0:24</span></div><b>Chat names the cat</b><small>876 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb s6"><span class="len">0:41</span></div><b>A perfect bridge, first try</b><small>655 views</small></a>
     </div>
   </section>
   <section class="about" aria-labelledby="about-h">
