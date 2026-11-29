@@ -4,7 +4,8 @@
  *
  *   POST   /api/v1/apps/:id/token       { code, code_verifier } → { token, expires_in, user, capabilities }
  *   DELETE /api/v1/apps/:id/token       signs the visitor out of the space (the Bearer token is dropped)
- *   POST   /api/v1/apps/:id/run         { op, args } → { result }: me, items.list|add|set|remove, kv.get|set|remove, ai.ask
+ *   POST   /api/v1/apps/:id/run         { op, args } → { result }: me, items.list|add|set|remove, kv.get|set|remove, ai.ask,
+ *                                        network.channel (a channel's public face, no sign-in)
  *   GET    /api/v1/apps/:id/items/:collection?limit=&before=   the shared list, for anyone (no token needed)
  *
  * Only the space's own origin (https://<slug>.openvibe.website) may call it from a browser: CORS answers that one

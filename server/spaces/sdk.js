@@ -141,6 +141,12 @@ const SDK = String.raw`(function () {
     return fnCall(name, method, body, o.query || null);
   });
   OV.ai = { ask: function (input) { return call('ai.ask', { input: input }).then(function (r) { return r.text; }); } };
+  // OV.channel([username]): a channel's public face from OpenVibe.Live (the space's maker by default): who, live now,
+  // recent recordings and clips, links. Null when there is no such channel. No sign-in.
+  OV.channel = guard(function (username) {
+    if (username != null && (typeof username !== 'string' || !/^[A-Za-z0-9_]{1,40}$/.test(username))) throw fail('space.invalid_channel', 'a channel is an OpenVibe username');
+    return call('network.channel', username ? { username: username } : {});
+  });
   OV.me = function () { return call('me'); };
   window.OV = OV;
   // A published space installs as an app (plan §AD.15): the manifest and icons are the space's own (/_openvibe/), and a

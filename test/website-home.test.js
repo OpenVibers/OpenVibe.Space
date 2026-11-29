@@ -29,7 +29,7 @@ assert.match(hostingSrc, /target\.kind === 'dashboard' \|\| target\.kind === 'we
             assert.match(r.headers['content-type'], /text\/html/);
             assert.ok(r.text.includes('class="wb-stage"') && r.text.includes('class="wb-typed"'), 'the prompt types and the page assembles');
             const sites = templates.sites();
-            assert.strictEqual(sites.length, 5, 'five website templates');
+            assert.strictEqual(sites.length, 6, 'six website templates (the channel site, 11-29)');
             for (const s of sites) {
                 assert.ok(r.text.includes(`<iframe src="/templates/${s.id}"`) && r.text.includes('sandbox=""'), `${s.id} previews with no script`);
                 assert.ok(r.text.includes(`https://openvibe.space/spaces/guest?template=${s.id}`), `${s.id} starts a draft with no account`);
