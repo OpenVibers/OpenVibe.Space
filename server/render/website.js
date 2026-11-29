@@ -119,7 +119,7 @@ function page({ base, title, canonicalPath, body, jsonLd, robots }) {
         name: NAME, service: 'space', lang: 'en', title, siteName: NAME, description: DESCRIPTION,
         canonical: `${base}${canonicalPath}`, robots: robots || 'index,follow', type: 'website', summary: DESCRIPTION, url: `${base}${canonicalPath}`,
         jsonLd,
-        // The cookie-free front door sends a Network-signed-in person to Space's own account session.
+        // The cookie-free front door welcomes a Network-signed-in person in place (website-arrival.js); their links go through Space's sign-in.
         navbar: { service: 'space', apiBase: 'https://openvibe.network', links, sessionUrl: '/auth/me', loginUrl: `${SPACE}/auth/login?next=/spaces/mine` },
         home: '/', navLinks: links.map(({ label, href }) => ({ label, href })),
         footer: { service: 'space', variant: 'auto', path: canonicalPath },
