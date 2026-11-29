@@ -19,12 +19,12 @@ const TEMPLATES = [
     { id: 'todo', name: 'Private to-dos', icon: 'steps', accent: '#ca8a04', description: 'A to-do list saved to each visitor\'s own account.', capabilities: ['profile', 'kv'] },
     // Websites (openvibe.website, plan 5.9): whole sites to change, not apps. Each is one page that reads well with no
     // script at all (the home's previews run none); the event page's "who's coming" is a shared list.
-    { id: 'site-bakery', kind: 'site', name: 'Business site', icon: 'store', accent: '#b4532a', description: 'A local shop: what you sell, today\'s hours with open or closed, where to find you and how to order.', capabilities: [] },
-    { id: 'site-portfolio', kind: 'site', name: 'Portfolio', icon: 'pencil', accent: '#2f54eb', description: 'Your work in a grid, a short about and one big way to reach you.', capabilities: [] },
-    { id: 'site-event', kind: 'site', name: 'Event page', icon: 'calendar', accent: '#d9468a', description: 'The date, the place, the evening hour by hour, and who\'s coming (sign in to say you are).', capabilities: ['profile', 'data'] },
     // A streamer's site in one step (plan L.5 item 4, 11-29): it fills itself from the maker's OpenVibe.Live channel each
     // visit (OV.channel: live now, latest streams and clips, links), so it never goes stale. No sign-in, no capability.
     { id: 'site-channel', kind: 'site', name: 'Channel site', icon: 'live', accent: '#e5254b', description: 'Your stream\'s own site: live now or when next, your latest streams and clips, your links. It fills itself from your OpenVibe.Live channel.', capabilities: [], uses: ['channel'] },
+    { id: 'site-bakery', kind: 'site', name: 'Business site', icon: 'store', accent: '#b4532a', description: 'A local shop: what you sell, today\'s hours with open or closed, where to find you and how to order.', capabilities: [] },
+    { id: 'site-portfolio', kind: 'site', name: 'Portfolio', icon: 'pencil', accent: '#2f54eb', description: 'Your work in a grid, a short about and one big way to reach you.', capabilities: [] },
+    { id: 'site-event', kind: 'site', name: 'Event page', icon: 'calendar', accent: '#d9468a', description: 'The date, the place, the evening hour by hour, and who\'s coming (sign in to say you are).', capabilities: ['profile', 'data'] },
     { id: 'site-links', kind: 'site', name: 'Link in bio', icon: 'link', accent: '#6d4aff', description: 'One page for everything you do: your streams, your shop, your newsletter.', capabilities: [] },
     { id: 'site-landing', kind: 'site', name: 'Product landing page', icon: 'rocket', accent: '#0f8a5f', description: 'What it does, how it works, pricing and questions, with one clear button.', capabilities: [] },
     { id: 'blank', name: 'Blank', icon: 'file', accent: '#7c3aed', description: 'An empty page with sign-in, to build from scratch.', capabilities: ['profile'] },
