@@ -67,7 +67,7 @@ ${sc.hero({ pageHead: { icon: 'home' },
         eyebrow: NAME,
         title: 'Websites that look finished.',
         accent: 'From the first preview.',
-        lede: 'Start from a real site (a shop, a portfolio, an event, a link page, a product launch) or describe yours to OpenVibe AI. Change anything in the editor with the preview beside it.',
+        lede: 'Start from a real site (your stream\'s own site, a shop, a portfolio, an event, a link page, a product launch) or describe yours to OpenVibe AI. Change anything in the editor with the preview beside it.',
         actions: [
             { label: 'Pick a template', href: '#templates', primary: true },
             { label: 'Describe your site', href: startHref('') },
@@ -82,6 +82,7 @@ ${sc.hero({ pageHead: { icon: 'home' },
 ${sc.steps({ id: 'how', title: 'From idea to address', items: [
         { title: 'Pick a site, or describe yours', text: 'A template is a working site from the first second; OpenVibe AI writes a first version from a sentence.' },
         { title: 'Change anything', text: 'Words, colours, sections and code, with the preview beside the editor so every change shows at once.' },
+        { title: 'Sites that keep themselves current', text: 'A channel site fills itself from your OpenVibe.Live channel every visit: live now, your latest streams and clips, your links. Nothing to update by hand.' },
         { title: 'Sign-in and lists built in', text: 'RSVPs, guestbooks and polls keep their lists on OpenVibe, and visitors sign in with their OpenVibe account.' },
         { title: 'Your own address', text: 'yourname.openvibe.website, or your own domain proved by a TXT record. Every publish is kept, so going back is one step.' },
     ] })}
