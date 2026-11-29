@@ -510,6 +510,8 @@ function createSpacesPages(ctx) {
             // answers "sign in to use this" where a visitor's account would be needed — not an error.
             if (b.op === 'fn.call') throw new ApiError(403, 'space.guest_no_functions', 'a guest draft runs no server functions');
             if (b.op === 'me') return { result: null };
+            // A channel's public face needs no account (OV.channel): a guest's channel site previews for real.
+            if (b.op === 'network.channel') return { result: await data.run('network.channel', b.args || {}, { space, person: null, capabilities: [], owner: false }) };
             if (b.op === 'items.list') return { result: [] };
             return { result: { error: 'sign_in_required', message: 'Sign in to use this' } };
         }

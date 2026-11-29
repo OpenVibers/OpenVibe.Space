@@ -75,6 +75,11 @@ function load(env = process.env) {
         // OpenVibe.Network: SSO (OAuth2 authorization server), JWKS, client-credentials tokens.
         networkUrl: trim(env.OV_NETWORK_URL || 'https://openvibe.network'),
         networkInternalUrl: trim(env.OV_NETWORK_INTERNAL_URL || 'http://127.0.0.1:4000'),
+        // A channel site's data (OV.channel, 11-29): Live's public channel read over loopback (no Origin, no per-address
+        // limit), its channel pages and where its recordings play. Tests never reach production: 127.0.0.1:9 unless set.
+        liveInternalUrl: trim(env.OV_LIVE_INTERNAL_URL || (env.NODE_ENV === 'test' ? 'http://127.0.0.1:9' : 'http://127.0.0.1:3000')),
+        liveUrl: trim(env.OV_LIVE_URL || 'https://openvibe.live'),
+        videoUrl: trim(env.OV_VIDEO_URL || 'https://openvibe.video'),
         // OpenVibe.Search's owner API (server/search-index.js: live sites as documents); off when empty.
         search: { url: trim(env.SPACE_SEARCH_URL || (isProduction ? 'http://127.0.0.1:4710' : '')) },
         oauth: {

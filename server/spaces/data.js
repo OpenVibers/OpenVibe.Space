@@ -23,7 +23,11 @@ const TOKEN_TTL = 24 * 3600 * 1000;
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-function createSpaceData({ store, config, spaces, ai, now: clock = null }) {
+const CHANNEL_RE = /^[A-Za-z0-9_]{1,40}$/;
+const httpsUrl = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null);
+const isoOf = (v) => { const t = Date.parse(/Z|[+-]\d\d:?\d\d$/.test(String(v)) ? v : `${String(v).replace(' ', 'T')}Z`); return Number.isFinite(t) ? new Date(t).toISOString() : null; };
+
+function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchImpl = globalThis.fetch }) {
     const { db } = store;
     const limits = config.spaces;
     const now = clock || store.now;
@@ -179,6 +183,51 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null }) {
         return await ai.ask(space, person, { transcript, message: message.slice(0, 4000) });
     }
 
+    // ── A channel's public face (OV.channel, 11-29: openvibe.website "for streamers first", plan L.5 item 4) ──
+    // Live's public channel read, cut to what a site shows: who, live now, recent recordings and clips, links. No
+    // capability: it is what anyone sees on openvibe.live/@name. A minute's cache per channel, at most 500 channels.
+    const channels = new Map();
+    function project(d, name) {
+        const ch = d.channel || {};
+        const username = String(ch.username || name);
+        const media = (list) => (Array.isArray(list) ? list : []).filter((v) => v && v.watch_id && (v.visibility == null || v.visibility === 'public') && v.is_public !== 0 && v.is_public !== false).slice(0, 12).map((v) => ({
+            title: String(v.title || '').slice(0, 200), url: `${config.videoUrl}/watch?v=${encodeURIComponent(v.watch_id)}`, thumbnail: httpsUrl(v.thumbnail_url),
+            duration_seconds: Number(v.duration_seconds) || null, created_at: isoOf(v.created_at), views: Number(v.unique_views ?? v.view_count) || 0,
+        }));
+        const s = d.stream && (d.stream.is_live || d.stream.is_live == null) ? d.stream : null;
+        return {
+            username, name: String(ch.display_name || username).slice(0, 80), title: String(ch.title || '').slice(0, 200),
+            about: String(ch.bio || ch.description || '').slice(0, 1000), avatar: httpsUrl(ch.avatar_url), category: ch.category || null,
+            followers: Number(ch.follower_count) || 0, color: /^#[0-9a-f]{3,8}$/i.test(String(ch.profile_color || '')) ? ch.profile_color : null,
+            url: `${config.liveUrl}/@${encodeURIComponent(username)}`,
+            live: s ? { title: String(s.title || '').slice(0, 200), viewers: Number(s.viewer_count) || 0, started_at: isoOf(s.started_at), thumbnail: httpsUrl(s.thumbnail_url) } : null,
+            last_stream: d.last_session ? { title: String(d.last_session.title || '').slice(0, 200), ended_at: isoOf(d.last_session.ended_at) } : null,
+            recent_starts: (Array.isArray(d.recent_starts) ? d.recent_starts : []).slice(0, 10).map(isoOf).filter(Boolean),
+            videos: media(d.vods), clips: media(d.clips),
+            links: (Array.isArray(ch.social_links) ? ch.social_links : []).filter((l) => l && !l.hidden && httpsUrl(l.url)).slice(0, 12)
+                .map((l) => ({ name: String(l.name || l.kind || 'Link').slice(0, 40), url: l.url, handle: l.handle ? String(l.handle).slice(0, 60) : null })),
+        };
+    }
+    async function channelOf(space, username) {
+        const name = username == null || username === '' ? space.owner_username : String(username);
+        if (!CHANNEL_RE.test(String(name || ''))) throw new ApiError(422, 'space.invalid_channel', 'a channel is an OpenVibe username');
+        const key = name.toLowerCase();
+        const hit = channels.get(key);
+        if (hit && now() - hit.at < 60_000) return hit.value;
+        let res;
+        try {
+            res = await fetchImpl(`${config.liveInternalUrl}/api/streams/channel/${encodeURIComponent(name)}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+        } catch { throw new ApiError(503, 'space.channel_unavailable', 'OpenVibe.Live did not answer; try again in a moment'); }
+        let value = null;
+        if (res.status !== 404) {
+            if (!res.ok) throw new ApiError(503, 'space.channel_unavailable', 'OpenVibe.Live did not answer; try again in a moment');
+            value = project(await res.json(), name);
+        }
+        if (channels.size >= 500) channels.delete(channels.keys().next().value);
+        channels.set(key, { at: now(), value });
+        return value;
+    }
+
     /**
      * One SDK operation. ctx: { space, person (null when signed out), capabilities (what the person approved), owner
      * (the maker, or staff: every capability, and may remove any item) }.
@@ -196,6 +245,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null }) {
             case 'kv.set': need(ctx, 'kv'); return await kvSet(space, person, a.key, a.value);
             case 'kv.remove': need(ctx, 'kv'); return await kvRemove(space, person, a.key);
             case 'ai.ask': need(ctx, 'ai'); return { text: await ask(space, person, a.input !== undefined ? a.input : a) };
+            case 'network.channel': return await channelOf(space, a.username);
             default: throw new ApiError(400, 'space.unknown_op', `unknown operation "${String(op).slice(0, 40)}"`);
         }
     }

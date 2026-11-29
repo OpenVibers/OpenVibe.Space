@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Juno Park · channel</title>
+<meta name="description" content="Juno Park on OpenVibe.Live: live now or when next, the latest streams and clips, and everywhere else to find them.">
+<style>
+  /* Your channel site. It fills itself from your OpenVibe.Live channel every time someone opens it: live now, your
+     latest streams and clips, your links. Change the colours and words here; the data keeps itself current. */
+  :root { --bg: #f6f4fb; --card: #ffffff; --ink: #1b1830; --muted: #625d78; --line: rgba(27, 24, 48, .1); --accent: #6d4aff; --live: #e5254b; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0e0d16; --card: #181626; --ink: #f2f0fa; --muted: #a7a1c2; --line: rgba(255, 255, 255, .1); --accent: #a996ff; --live: #ff4d6d; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: inherit; }
+  .wrap { width: min(1080px, 100%); margin: 0 auto; padding: 0 16px; }
+  header.hero { position: relative; overflow: hidden; padding: 56px 0 40px; background:
+      radial-gradient(900px 420px at 15% -10%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 70%),
+      radial-gradient(700px 380px at 95% 10%, color-mix(in srgb, var(--live) 20%, transparent), transparent 70%); }
+  .who { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; }
+  .face { width: 104px; height: 104px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; font: 800 2.2rem system-ui, sans-serif; color: #fff;
+      background: conic-gradient(from 200deg, #ff7aa8, var(--accent), #4cc9ff, #ff7aa8); box-shadow: 0 0 0 5px var(--card), 0 18px 40px -18px rgba(60, 30, 120, .6); }
+  h1 { margin: 0; font-size: clamp(1.8rem, 5vw, 2.8rem); line-height: 1.1; letter-spacing: -.02em; }
+  .tagline { margin: 6px 0 0; color: var(--muted); font-size: 1.05rem; }
+  .meta { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: .85rem; color: var(--muted); }
+  .status { margin-top: 28px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 18px 20px; border-radius: 22px;
+      background: var(--card); border: 1px solid var(--line); box-shadow: 0 20px 50px -34px rgba(40, 20, 90, .55); }
+  .status.is-live { border-color: color-mix(in srgb, var(--live) 55%, transparent); }
+  .status h2 { margin: 0; font-size: 1.15rem; }
+  .status p { margin: 2px 0 0; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 7px; font-weight: 800; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .is-live .pill { color: var(--live); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+  .is-live .dot { animation: beat 1.6s ease-in-out infinite; }
+  @keyframes beat { 50% { transform: scale(1.35); opacity: .55; } }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 14px; background: var(--accent); color: #fff;
+      font-weight: 750; text-decoration: none; white-space: nowrap; }
+  .is-live .btn { background: var(--live); }
+  .btn:focus-visible, .card:focus-visible, .links a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  section { padding: 28px 0; }
+  section > h2 { margin: 0 0 14px; font-size: 1.3rem; display: flex; align-items: baseline; gap: 10px; }
+  section > h2 a { margin-left: auto; font-size: .9rem; font-weight: 650; color: var(--accent); text-decoration: none; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
+  .card { display: grid; gap: 8px; text-decoration: none; color: inherit; border-radius: 16px; }
+  .thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 40%, var(--card)), var(--card)); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }
+  .card:hover .thumb img { transform: scale(1.04); }
+  .len { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, .72); color: #fff; font-size: .78rem; font-weight: 700; }
+  .card b { font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .card small { color: var(--muted); }
+  .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 42%); gap: 14px; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; scroll-snap-type: x mandatory; }
+  .row .card { scroll-snap-align: start; }
+  .about { display: grid; gap: 20px; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .about p { margin: 0; white-space: pre-line; }
+  .links { display: grid; gap: 10px; }
+  .links a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 16px; border-radius: 14px; background: var(--card);
+      border: 1px solid var(--line); text-decoration: none; font-weight: 650; }
+  .links small { color: var(--muted); font-weight: 500; }
+  .empty { color: var(--muted); }
+  footer { padding: 28px 0 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  @media (max-width: 720px) { .about { grid-template-columns: 1fr; } .status { grid-template-columns: 1fr; } .btn { width: 100%; } .who { grid-template-columns: 1fr; justify-items: center; text-align: center; } .meta { justify-content: center; } .row { grid-auto-columns: 78%; } }
+  @media (prefers-reduced-motion: reduce) { .is-live .dot { animation: none; } .thumb img { transition: none; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="who">
+      <div class="face" id="face" aria-hidden="true">JP</div>
+      <div>
+        <h1 id="name">Juno Park</h1>
+        <p class="tagline" id="title">Cozy games, bad puns and tiny worlds, live twice a week.</p>
+        <div class="meta"><span class="chip" id="followers">1,204 followers</span><span class="chip" id="category">Games</span></div>
+      </div>
+    </div>
+    <div class="status" id="status">
+      <div>
+        <span class="pill"><span class="dot"></span><span id="state">Offline</span></span>
+        <h2 id="status-title">Usually live Tuesdays and Fridays around 8 pm</h2>
+        <p id="status-line">Last stream: "Building a lighthouse", 2 days ago</p>
+      </div>
+      <a class="btn" id="watch" href="https://openvibe.live/">Go to the channel</a>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <section aria-labelledby="videos-h">
+    <h2 id="videos-h">Latest streams <a id="videos-all" href="https://openvibe.live/">All of them</a></h2>
+    <div class="grid" id="videos">
+      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">2:14:08</span></div><b>Building a lighthouse on a tiny island</b><small>2 days ago · 312 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">1:48:51</span></div><b>Viewers pick the colours: the cozy village</b><small>5 days ago · 268 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">3:02:10</span></div><b>The longest train in Tiny Worlds</b><small>9 days ago · 441 views</small></a>
+    </div>
+  </section>
+  <section aria-labelledby="clips-h">
+    <h2 id="clips-h">Clips</h2>
+    <div class="row" id="clips">
+      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">0:30</span></div><b>The lighthouse falls over (again)</b><small>1,021 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">0:24</span></div><b>Chat names the cat</b><small>876 views</small></a>
+      <a class="card" href="https://openvibe.live/"><div class="thumb"><span class="len">0:41</span></div><b>A perfect bridge, first try</b><small>655 views</small></a>
+    </div>
+  </section>
+  <section class="about" aria-labelledby="about-h">
+    <div><h2 id="about-h">About</h2><p id="about">I build small, cozy worlds and talk about why tiny games feel so big. Pull up a chair.</p></div>
+    <div><h2>Find me</h2><nav class="links" id="links" aria-label="Elsewhere"><a href="#">Podcast <small>Tiny Worlds</small></a><a href="#">Newsletter <small>one cozy game a week</small></a></nav></div>
+  </section>
+</main>
+<footer>Made with OpenVibe.Website · <span id="fresh">this page fills itself from your OpenVibe.Live channel</span></footer>
+<script src="/_openvibe/sdk.js"></script>
+<script>
+  // Fill the page from the maker's OpenVibe.Live channel (OV.channel). To show another channel, put its username here.
+  const CHANNEL = '';
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, kids = []) => { const n = Object.assign(document.createElement(tag), props); for (const k of kids) if (k) n.append(k); return n; };
+  const ago = (iso) => {
+    const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    if (!iso || !isFinite(s)) return '';
+    for (const [n, w] of [[86400 * 365, 'year'], [86400 * 30, 'month'], [86400 * 7, 'week'], [86400, 'day'], [3600, 'hour'], [60, 'minute']]) if (s >= n) { const k = Math.floor(s / n); return `${k} ${w}${k === 1 ? '' : 's'} ago`; }
+    return 'just now';
+  };
+  const length = (sec) => { if (!sec) return ''; const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60); return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(s).padStart(2, '0')}`; };
+  const count = (n) => new Intl.NumberFormat().format(n || 0);
+  /** "Usually live Tuesdays and Fridays around 8 pm", in the reader's own time, from the channel's recent starts. */
+  function usually(starts) {
+    if (!starts || starts.length < 3) return '';
+    const days = {}, hours = [];
+    for (const iso of starts) { const d = new Date(iso); days[d.getDay()] = (days[d.getDay()] || 0) + 1; hours.push(d.getHours()); }
+    const top = Object.entries(days).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([d]) => new Date(2026, 10, 1 + Number(d)).toLocaleDateString(undefined, { weekday: 'long' }) + 's');
+    if (!top.length) return '';
+    hours.sort((a, b) => a - b);
+    const at = new Date(2026, 0, 1, hours[Math.floor(hours.length / 2)]).toLocaleTimeString(undefined, { hour: 'numeric' });
+    return `Usually live ${top.join(' and ')} around ${at}`;
+  }
+  function card(v, short) {
+    const thumb = el('div', { className: 'thumb' }, [v.thumbnail ? el('img', { src: v.thumbnail, alt: '', loading: 'lazy' }) : null, v.duration_seconds ? el('span', { className: 'len', textContent: length(v.duration_seconds) }) : null]);
+    const meta = short ? `${count(v.views)} views` : [ago(v.created_at), `${count(v.views)} views`].filter(Boolean).join(' · ');
+    return el('a', { className: 'card', href: v.url }, [thumb, el('b', { textContent: v.title || 'Untitled' }), el('small', { textContent: meta })]);
+  }
+  function fill(c) {
+    document.title = `${c.name} · channel`;
+    const face = $('face');
+    if (c.avatar) face.replaceWith(Object.assign(el('img', { className: 'face', src: c.avatar, alt: '' }), { id: 'face' }));
+    else face.textContent = c.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+    if (c.color) document.documentElement.style.setProperty('--accent', c.color);
+    $('name').textContent = c.name;
+    $('title').textContent = c.title || `${c.name} on OpenVibe.Live`;
+    $('followers').textContent = `${count(c.followers)} follower${c.followers === 1 ? '' : 's'}`;
+    $('category').hidden = !c.category; $('category').textContent = c.category ? c.category[0].toUpperCase() + c.category.slice(1) : '';
+    const live = c.live;
+    $('status').classList.toggle('is-live', Boolean(live));
+    $('state').textContent = live ? `Live · ${count(live.viewers)} watching` : 'Offline';
+    $('status-title').textContent = live ? (live.title || 'Live now') : (usually(c.recent_starts) || 'Follow to know when the next stream starts');
+    $('status-line').textContent = live ? `Started ${ago(live.started_at)}` : (c.last_stream ? `Last stream: "${c.last_stream.title}", ${ago(c.last_stream.ended_at)}` : 'No streams yet');
+    $('watch').textContent = live ? 'Watch now' : 'Go to the channel';
+    $('watch').href = c.url;
+    $('videos-all').href = c.url;
+    $('videos').replaceChildren(...(c.videos.length ? c.videos.slice(0, 9).map((v) => card(v)) : [el('p', { className: 'empty', textContent: 'Streams you record show up here.' })]));
+    $('clips').closest('section').hidden = !c.clips.length;
+    $('clips').replaceChildren(...c.clips.slice(0, 12).map((v) => card(v, true)));
+    $('about').textContent = c.about || `${c.name} streams on OpenVibe.Live.`;
+    $('links').replaceChildren(...[{ name: 'OpenVibe.Live', url: c.url, handle: `@${c.username}` }, ...c.links].map((l) => el('a', { href: l.url, rel: 'noopener' }, [document.createTextNode(l.name), l.handle ? el('small', { textContent: l.handle }) : null])));
+    $('fresh').textContent = `current as of ${new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  }
+  async function load() {
+    try {
+      const c = await OV.channel(CHANNEL || undefined);
+      if (c) fill(c); else $('fresh').textContent = 'go live on OpenVibe.Live and this page fills itself with your channel';
+    } catch (e) { /* the example stays; the next visit tries again */ }
+  }
+  load();
+  setInterval(() => { if (!document.hidden) load(); }, 120000);
+</script>
+</body>
+</html>
