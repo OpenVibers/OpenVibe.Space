@@ -47,7 +47,7 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
     // responses carry X-Robots-Tag noindex). `indexnow(hostname, paths)` queues one debounced batch.
     const announce = typeof indexnow === 'function' ? indexnow : () => {};
     const announceSite = (site, project, paths = ['/', '/sitemap.xml']) => {
-        if (!project || project.environment !== 'sandbox') announce(sites.defaultHostname(site.name), paths);
+        if ((!project || project.environment !== 'sandbox') && !site.unlisted) announce(sites.defaultHostname(site.name), paths);
     };
     const q = {
         // A git deploy's provenance comes along as git_* columns (NULL for any other deploy).
@@ -289,7 +289,8 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
         // search, with its address, the way a stream does"): a site's deploy is public news (the payload names the site; the
         // feed builds its address), one card a site (a later deploy refreshes it). A scratch site (temporary) and a rollback stay
         // internal. Every site is served publicly at <name>.<sitesDomain>; nothing private is announced.
-        const announce = !site.scratch && kind !== 'rollback';
+        // An unlisted site (migration 0024: a private preview) is served, never announced.
+        const announce = !site.scratch && !site.unlisted && kind !== 'rollback';
         await outbox.emit({
             event_type: 'space.deploy.activated', actor: actorRef(viewer), visibility: announce ? 'public' : 'internal', priority: 'low',
             subject: { type: 'deploy', id: deploy.id },

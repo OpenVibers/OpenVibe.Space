@@ -50,6 +50,15 @@ const { load } = require('../server/hosting-config');
         const last = await db.prepare('SELECT envelope FROM event_outbox ORDER BY id DESC LIMIT 1').get();
         const rolled = typeof last.envelope === 'string' ? JSON.parse(last.envelope) : last.envelope;
         assert.deepStrictEqual([rolled.event_type, rolled.payload.rollback, rolled.visibility], ['space.deploy.activated', true, 'internal'], 'a rollback is not news');
+        // An unlisted site (11-30: a private preview showed on the home feed) is served, and its deploys are not news.
+        const unlisted = await h.sites.setUnlisted(user, site.id, true);
+        assert.strictEqual(unlisted.unlisted, true);
+        await h.deploys.activate(user, first.deploy.id, { expectedActive: second.deploy.id });
+        const quiet = await db.prepare('SELECT envelope FROM event_outbox ORDER BY id DESC LIMIT 1').get();
+        const q2 = typeof quiet.envelope === 'string' ? JSON.parse(quiet.envelope) : quiet.envelope;
+        assert.deepStrictEqual([q2.event_type, q2.payload.rollback, q2.visibility], ['space.deploy.activated', false, 'internal'], 'an unlisted site\'s deploy is not news');
+        await assert.rejects(h.sites.setUnlisted(user, site.id, 'yes'), (e) => e.status === 422);
+        assert.strictEqual((await h.sites.setUnlisted(user, site.id, false)).unlisted, false, 'and it can be listed again');
         console.log('hosting-core: passed');
     } finally {
         await db.close();

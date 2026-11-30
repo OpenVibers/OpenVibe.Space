@@ -194,6 +194,11 @@ function createDashboard(ctx) {
         const r = await deploys.rollback(req.viewer, req.params.id, { expectedActive: req.body.expected_active || null, traceparent: req.ov && req.ov.traceparent });
         return back(`/sites/${req.params.id}`, r.changed ? `Rolled back: ${r.deploy_id} is active.` : 'Nothing changed.');
     }));
+    router.post('/sites/:id/listing', action(async (req) => {
+        const unlisted = req.body.unlisted === '1';
+        const site = await sites.setUnlisted(req.viewer, req.params.id, unlisted);
+        return back(`/sites/${site.id}`, unlisted ? 'Unlisted: new deploys stay off the feed, your profile and search.' : 'Listed: the next deploy shows on the feed.');
+    }));
     router.post('/sites/:id/delete', action(async (req) => {
         const { site } = await sites.load(req.viewer, req.params.id, 'maintain');
         if (req.body.confirm !== 'yes') throw new ApiError(422, 'form.confirm', 'tick the confirmation box to delete');
