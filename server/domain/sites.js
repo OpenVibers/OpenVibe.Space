@@ -35,6 +35,7 @@ function createSites({ store, config, access, projects, takedowns, indexnow = nu
                             VALUES (?, ?, ?, NULL, 'active', ?, ?, ?)`),
         insertDefaultDomain: db.prepare(`INSERT INTO space_domains (id, project_id, site_id, hostname, kind, status, token, created_by, created_at, verified_at)
                                          VALUES (?, ?, ?, ?, 'default', 'verified', NULL, ?, ?, ?)`),
+        setUnlisted: db.prepare('UPDATE space_sites SET unlisted = ?, updated_at = ? WHERE id = ?'),
         markDeleted: db.prepare("UPDATE space_sites SET status = 'deleted', active_deploy_id = NULL, preview_deploy_id = NULL, preview_expires_at = NULL, deleted_at = ?, updated_at = ? WHERE id = ?"),
     };
 
@@ -42,7 +43,7 @@ function createSites({ store, config, access, projects, takedowns, indexnow = nu
     // IndexNow: the site's public pages left the index (never a sandbox site, which is noindex).
     const announce = typeof indexnow === 'function' ? indexnow : () => {};
     const announceSite = (site, project) => {
-        if (!project || project.environment !== 'sandbox') announce(defaultHostname(site.name), ['/', '/sitemap.xml']);
+        if ((!project || project.environment !== 'sandbox') && !site.unlisted) announce(defaultHostname(site.name), ['/', '/sitemap.xml']);
     };
 
     async function get(id) {
@@ -104,6 +105,17 @@ function createSites({ store, config, access, projects, takedowns, indexnow = nu
         await db.prepare('DELETE FROM space_site_sources WHERE site_id = ?').run(site.id);
     }
 
+    /**
+     * Listed or unlisted (migration 0024). An unlisted site is served to anyone with its address, but its deploys are not
+     * announced to the network (feed, profile, search) or to IndexNow. Who may delete it (maintain) may change this.
+     */
+    async function setUnlisted(viewer, id, unlisted) {
+        if (typeof unlisted !== 'boolean') throw new ApiError(422, 'site.unlisted_invalid', 'unlisted must be true or false');
+        const { site } = await load(viewer, id, 'maintain');
+        await q.setUnlisted.run(unlisted, store.now(), site.id);
+        return await get(site.id);
+    }
+
     async function remove(viewer, id, { deploys }) {
         const { site, project } = await load(viewer, id, 'maintain');
         await takedowns.assertDeletable(viewer, { site });
@@ -120,7 +132,7 @@ function createSites({ store, config, access, projects, takedowns, indexnow = nu
         return { deleted: true };
     }
 
-    return { get, load, create, listForProject, markDeleted, remove, defaultHostname, checkName, byName: async (n) => await q.byName.get(n) || null };
+    return { get, load, create, listForProject, markDeleted, remove, setUnlisted, defaultHostname, checkName, byName: async (n) => await q.byName.get(n) || null };
 }
 
 module.exports = { createSites, RESERVED, NAME_RE };

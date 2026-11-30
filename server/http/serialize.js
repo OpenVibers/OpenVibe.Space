@@ -47,6 +47,7 @@ function site(s, { hostname, url, takedown = null }) {
         hostname,
         url,
         active_deploy_id: s.active_deploy_id || null,
+        unlisted: !!s.unlisted,
         takedown: takedownOut(takedown),
         created_at: iso(s.created_at),
         updated_at: iso(s.updated_at),

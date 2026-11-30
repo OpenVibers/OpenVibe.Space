@@ -134,6 +134,12 @@ function createApi(ctx) {
         return { site: await siteOut(site), domains: (await domains.listForSite(site.id)).map((d) => out.domain(d, domains.instructions(d, site))) };
     }));
     router.delete('/sites/:id', guard('space.site.manage'), run(async (req) => await sites.remove(req.viewer, req.params.id, { deploys })));
+    // { unlisted: true|false }: served either way; an unlisted site's deploys are not announced (migration 0024).
+    router.patch('/sites/:id', guard('space.site.manage'), jsonBody, run(async (req) => {
+        const body = req.body || {};
+        if (!Object.prototype.hasOwnProperty.call(body, 'unlisted')) throw new ApiError(422, 'site.nothing_to_change', 'send { unlisted: true | false }');
+        return { site: await siteOut(await sites.setUnlisted(req.viewer, req.params.id, body.unlisted)) };
+    }));
 
     // ── Deploys ─────────────────────────────────────────────
     router.get('/sites/:id/deploys', guard('space.deploy.create'), run(async (req) => {
