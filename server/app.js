@@ -172,6 +172,14 @@ async function createApp(opts = {}) {
     app.use(require('./website').createWebsite({ sitesDomain: hosting.config.sitesDomain, publicDir: PUBLIC_DIR }));
     app.use(cookieParser());
 
+    const agentRouter = express.Router();
+    require('openvibe-shared/agent-layer').mount(agentRouter, {
+        descriptor: require('./agent-descriptor'),
+        render: require('./agent-pages').createAgentPages({ pages: require('./render/pages'), config }).renderPublicPage,
+    });
+    // A space's own page, /spaces/<name>.md: before the hosting routes, which took "<name>.md" for a space's name and answered 404. Only this
+    // address: a .md deeper down, or under the API, is a file of somebody's space.
+    app.use((req, res, next) => (/^\/spaces\/[a-z0-9][a-z0-9-]*\.md$/i.test(req.path) ? agentRouter(req, res, next) : next()));
     hosting.mountRoutes(app);
 
     // ── Auth (OAuth2 client of OpenVibe.Network) ─────────────
@@ -195,11 +203,6 @@ async function createApp(opts = {}) {
     // public pages. Only the manifest and a twin request reach it — the layer renders every page signed out,
     // and the site's own routes answer every browser.
     {
-        const agentRouter = express.Router();
-        require('openvibe-shared/agent-layer').mount(agentRouter, {
-            descriptor: require('./agent-descriptor'),
-            render: require('./agent-pages').createAgentPages({ pages: require('./render/pages'), config }).renderPublicPage,
-        });
         app.use((req, res, next) => {
             if (req.path === '/.well-known/agent.json') return agentRouter(req, res, next);
             const p = String(req.path || '');
