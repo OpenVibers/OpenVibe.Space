@@ -208,7 +208,9 @@ body[data-page="spaces"] .page:has(.sp-editor) { padding-bottom: 0; }
 .sp-builder b { display: block; }
 .sp-builder small { display: block; color: var(--text-secondary, #9fb0c8); font-size: .85rem; }
 .sp-builder:has(input:checked) { border-color: var(--accent, #60a5fa); background: color-mix(in srgb, var(--accent, #60a5fa) 10%, transparent); }
-.sp-builder:has(input:checked) > i { background: var(--accent, #60a5fa); color: #fff; }
+/* The chosen builder's icon reads on any accent: --on-accent is chosen by contrast (a white accent gets dark ink; 12-09, UI
+   note #293's shot: a blank white square). */
+.sp-builder:has(input:checked) > i { background: var(--accent, #60a5fa); color: var(--on-accent, #fff); }
 .sp-builder:has(input:focus-visible) { outline: 2px solid var(--accent, #60a5fa); outline-offset: 2px; }
 .sp-box { display: flex; padding: 6px; border: 1px solid var(--border, #2c3d5c); border-radius: 18px; background: var(--bg-primary, #0b1220); transition: border-color .18s, box-shadow .18s; }
 .sp-box:focus-within { border-color: var(--accent, #60a5fa); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #60a5fa) 22%, transparent); }
@@ -217,9 +219,9 @@ body[data-page="spaces"] .page:has(.sp-editor) { padding-bottom: 0; }
 .sp-go-row .sp-go { min-height: 48px; padding-inline: 22px; border-radius: 14px; }
 .sp-go-row .sp-muted { font-size: .85rem; }
 @media (max-width: 560px) { .sp-go-row .sp-go { flex: 1 1 100%; justify-content: center; } }
-.sp-ideas { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding-bottom: 2px; }
-.sp-ideas::-webkit-scrollbar { display: none; }
-.sp-chip { flex: none; min-height: 40px; white-space: nowrap; }
+/* Every idea in view: they wrap (12-09, UI note #293: one sideways row cut the second and hid the last two). */
+.sp-ideas { flex-wrap: wrap; }
+.sp-chip { min-height: 40px; max-width: 100%; text-align: start; }
 /* Schedules (schedules.json, plan AD.15): each one, its clock, how it last ran. */
 .sp-ed-sched ol{list-style:none;margin:0;padding:6px 10px 10px;display:grid;gap:6px}
 .sp-ed-sched li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:13px;min-width:0}
