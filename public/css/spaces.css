@@ -48,6 +48,12 @@
 .sp-search { display: flex; gap: 8px; flex-wrap: wrap; }
 .sp-search input, .sp-search select { border: 1px solid var(--border, #2c3d5c); background: var(--bg-primary, #0b1220); color: inherit; border-radius: 10px; padding: 8px 12px; font: inherit; min-width: 0; }
 .sp-search input { width: min(260px, 60vw); }
+/* A phone (12-09, UI note #381: the search box measured 242 x 37 px, Sort and Search 39 px): every control in the form is
+   a 44 px target, and the box takes its own row with Sort and Search under it. */
+@media (pointer: coarse) {
+    .sp-search input, .sp-search select, .sp-search button { min-height: 44px; box-sizing: border-box; }
+    .sp-search input { flex: 1 1 100%; width: auto; }
+}
 
 /* Templates */
 .sp-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
