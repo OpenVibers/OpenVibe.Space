@@ -72,6 +72,14 @@ function navbarInit(opts) {
             { label: 'Hosting', href: '/dashboard' },
             { label: 'Community', href: `${config.communityUrl}/forum` },
         ],
+        // The phone's bottom bar (12-09, UI note #382: Space was one of four sites without it, so a phone reached its
+        // places only through the menu).
+        appBar: [
+            { label: 'Home', href: '/', icon: 'home' },
+            { label: 'Spaces', href: '/spaces', icon: 'grid' },
+            { label: 'Hosting', href: '/dashboard', icon: 'server' },
+            { label: 'Community', href: `${config.communityUrl}/forum`, icon: 'chat' },
+        ],
         menu: { after: [{ label: 'OpenVibe.Network', href: NETWORK_URL, icon: 'globe' }] },
         history: { type: opts.historyType || 'page', title: opts.historyTitle || opts.title },
         silentLogin: `${config.baseUrl}/auth/login?silent=1&next={url}`,
