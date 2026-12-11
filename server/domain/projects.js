@@ -11,6 +11,7 @@ const { ids } = require('openvibe-contracts');
 const { newId, isId } = require('../ids');
 const { ApiError } = require('../http/errors');
 const { principalOf } = require('./access');
+const standing = require('../standing');
 
 const NAME_MAX = 80;
 const NETWORK_PROJECT_RE = /^[A-Za-z0-9_:-]{3,80}$/;
@@ -45,12 +46,20 @@ function createProjects({ store, config, access, blobs, takedowns, log = console
         return isId('project', id) ? await q.byId.get(id) || null : null;
     }
 
-    /** The effective quota: the project's override where set, else the environment's default. */
+    /**
+     * The effective quota: the project's override where set (staff set it, it stays exact), else the environment's
+     * default scaled by the owner's standing (12-11: a Regular ×4, a Trusted owner ×8, a sanctioned one ×0.5). One file
+     * never outgrows what an upload may unpack.
+     */
     async function quotaOf(project) {
         const defaults = config.quotas[project.environment] || config.quotas.production;
         const row = await q.quotaRow.get(project.id) || {};
+        const unpacked = (config.uploads && config.uploads.maxUnpackedBytes) || Infinity;
         const out = {};
-        for (const [col, key] of Object.entries(QUOTA_FIELDS)) out[key] = row[col] != null ? row[col] : defaults[key];
+        for (const [col, key] of Object.entries(QUOTA_FIELDS)) {
+            out[key] = row[col] != null ? row[col]
+                : standing.scaledFor(project.owner_subject, defaults[key], key === 'maxFileBytes' ? { max: Math.max(defaults[key], unpacked) } : undefined);
+        }
         return out;
     }
 
@@ -85,7 +94,7 @@ function createProjects({ store, config, access, blobs, takedowns, log = console
             networkProjectId = String(input.network_project_id);
             if (!NETWORK_PROJECT_RE.test(networkProjectId)) throw new ApiError(422, 'project.invalid_network_project_id', 'network_project_id is not a project id');
         }
-        const maxOwned = (config.projects && config.projects.maxPerOwner) || 10;
+        const maxOwned = standing.scaledFor(owner, (config.projects && config.projects.maxPerOwner) || 10);
         if ((await q.ownedCount.get(owner)).n >= maxOwned) throw new ApiError(429, 'quota.projects', `you already own ${maxOwned} projects`);
         const id = newId('project', store.now());
         const now = store.now();

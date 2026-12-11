@@ -62,10 +62,10 @@ async function startNetwork() {
     const issueCode = (u) => { const c = crypto.randomBytes(12).toString('hex'); grants.set(`code:${c}`, u); return c; };
     const refreshToken = (u) => { const r = crypto.randomBytes(12).toString('hex'); grants.set(`rt:${r}`, u); return r; };
     function addUser(username, extra = {}) {
-        return { subject: ids.newId('user'), username, display_name: extra.display_name || username, role: extra.role || 'user' };
+        return { subject: ids.newId('user'), username, display_name: extra.display_name || username, role: extra.role || 'user', ...(extra.stn != null ? { stn: extra.stn } : {}) };
     }
     function userToken(u) {
-        return jwt.sign({ sub: String(Math.floor(Math.random() * 1e6)), subject_id: u.subject, username: u.username, display_name: u.display_name, role: u.role || 'user' }, privatePem, { algorithm: 'RS256', issuer, audience: ['openvibe.network', 'openvibe.space'], expiresIn: '1h' });
+        return jwt.sign({ sub: String(Math.floor(Math.random() * 1e6)), subject_id: u.subject, username: u.username, display_name: u.display_name, role: u.role || 'user', ...(u.stn != null ? { stn: u.stn } : {}) }, privatePem, { algorithm: 'RS256', issuer, audience: ['openvibe.network', 'openvibe.space'], expiresIn: '1h' });
     }
     /** A FedCM ID assertion as Network's /fedcm/assertion signs it (same key and issuer, aud = the RP origin). */
     function fedcmAssertion(u, origin, nonce = 'n0nce') {

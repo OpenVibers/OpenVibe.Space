@@ -305,7 +305,8 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     /** A new space owned by the viewer: from given files (a template, a fork, an AI build) and settings. */
     async function create(viewer, input = {}) {
         const person = personOf(viewer);
-        if ((await q.ownedCount.get(person.subject)).n >= limits.maxPerOwner) throw new ApiError(429, 'quota.spaces', `you have ${limits.maxPerOwner} spaces already; delete one to make another`);
+        const maxOwned = require('../standing').scaledFor(person.subject, limits.maxPerOwner);
+        if ((await q.ownedCount.get(person.subject)).n >= maxOwned) throw new ApiError(429, 'quota.spaces', `you have ${maxOwned} spaces already; delete one to make another`);
         const name = text(input.name, 40) || 'Untitled space';
         const fileList = checkFiles(input.files);
         const now = store.now();
@@ -374,7 +375,8 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     async function claimGuest(space, key, person) {
         if (!isGuest(space)) throw new ApiError(409, 'space.already_claimed', 'this space already belongs to someone');
         if (!guest.keyMatches(space.guest_hash, key)) throw new ApiError(403, 'space.forbidden', 'that is not this draft\'s secret');
-        if ((await q.ownedCount.get(person.subject)).n >= limits.maxPerOwner) throw new ApiError(429, 'quota.spaces', `you have ${limits.maxPerOwner} spaces already; delete one to make another`);
+        const maxOwned = require('../standing').scaledFor(person.subject, limits.maxPerOwner);
+        if ((await q.ownedCount.get(person.subject)).n >= maxOwned) throw new ApiError(429, 'quota.spaces', `you have ${maxOwned} spaces already; delete one to make another`);
         const now = store.now();
         const slug = await uniqueSlug(space.name);
         const claimed = await store.tx(async () => {
