@@ -55,6 +55,35 @@ const filesOf = async (t, as, deployId) => (await t.api('GET', `/api/v1/deploys/
         assert.ok(media.byHash(projectId, sha), 'and the object is in Media');
     });
 
+    await check('the cache keeps under its cap: least recently served go, zero-byte and fresh files stay, Media serves them back', async () => {
+        const dir = fs.mkdtempSync(path.join(t.dir, 'trim-'));
+        const store = directStore(t, media, { dir });
+        const projectId = 'prj_00000000000000000000000002';
+        const blobs = [0, 1, 2, 3].map((i) => Buffer.alloc(1000, 65 + i));
+        const shas = blobs.map(shaOf);
+        for (let i = 0; i < blobs.length; i++) await store.put(projectId, shas[i], blobs[i]);
+        const empty = Buffer.alloc(0);
+        await store.put(projectId, shaOf(empty), empty);
+        const local = (sha) => fs.existsSync(path.join(dir, 'projects', projectId, sha.slice(0, 2), sha));
+        // Ages: written an hour ago; 2 and 3 served since (3 most recently).
+        const hourAgo = new Date(Date.now() - 3600e3);
+        for (const sha of shas) fs.utimesSync(path.join(dir, 'projects', projectId, sha.slice(0, 2), sha), hourAgo, hourAgo);
+        await store.ensure(projectId, shas[2]);
+        await store.ensure(projectId, shas[3]);
+        const r = store.trimCache({ maxBytes: 2500, keepMs: 0, now: Date.now() + 1000 });
+        assert.deepStrictEqual([r.removed, r.freed, r.kept], [2, 2000, 2000]);
+        assert.deepStrictEqual(shas.map(local), [false, false, true, true], 'the two least recently served went');
+        assert.ok(local(shaOf(empty)), 'a zero-byte file stays (it is local only)');
+        assert.strictEqual(store.trimCache({ maxBytes: 0 }).removed, 0, 'no cap: nothing goes');
+        const back = await store.ensure(projectId, shas[0]);
+        assert.ok(fs.readFileSync(back).equals(blobs[0]), 'a trimmed file comes back from Media on the next request');
+        // A file served or written within keepMs stays, even over the cap.
+        assert.strictEqual(typeof createBlobStore(fs.mkdtempSync(path.join(t.dir, 'local-'))).trimCache, 'undefined', 'without Media the disk is the store: no trim at all');
+        const r2 = store.trimCache({ maxBytes: 1, keepMs: 60e3 });
+        assert.ok(local(shas[0]), 'just served: kept');
+        assert.ok(r2.kept >= 1000);
+    });
+
     await check('booting with SPACE_OBJECT_STORE=media selects the Media store', async () => {
         assert.strictEqual(t.config.objectStore.mode, 'media');
         assert.strictEqual(t.config.media.url, media.url);
