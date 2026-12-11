@@ -155,7 +155,7 @@ async function createApp(opts = {}) {
                 // The shared navbar's notification bell hears OpenVibe.Events (notificationsRealtime).
                 connectSrc: ["'self'", 'https://openvibe.network', 'https://openvibe.chat', 'https://openvibe.events', 'https://cloudflareinsights.com'],
                 // The Network's hidden /sso/check frame: how a visitor who is signed in elsewhere gets signed in here.
-                frameSrc: ["'self'", 'https://openvibe.network'],
+                frameSrc: ["'self'", 'https://openvibe.network', 'https://openvibe.chat'],
                 frameAncestors: ["'self'"],
                 objectSrc: ["'none'"],
                 baseUri: ["'self'"],
