@@ -40,7 +40,8 @@ function personOf(req) {
 
 function createSpacesBuilderApi({ config, spaces, steps = null, log = console }) {
     const router = express.Router();
-    const json = express.json({ limit: '256kb' });
+    // A space's files in one request (12-11: was a fixed 256 kB, under a space's 16 MiB): as large as a space may be.
+    const json = express.json({ limit: Math.ceil(((config && config.spaces && config.spaces.maxBytes) || 1024 * 1024) * 1.5) + 65536 });
 
     const problem = (req, res, status, code, detail) => contracts.http.sendProblem(res, status, code, { detail, ctx: req.ov });
     const fail = (req, res, err) => {

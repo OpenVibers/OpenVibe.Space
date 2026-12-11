@@ -13,7 +13,10 @@ const { load } = require('../server/hosting-config');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-space-core-'));
     try {
         const auth = { verify: async () => null, keys: { loaded: () => false } };
-        const config = load({ NODE_ENV: 'test', BASE_URL: 'https://openvibe.space', SPACE_WORKER: 'off', SPACE_MIN_FREE_BYTES: '0' });
+        // 12-11: public hosting is open by default (the owner: "Don't leave shit off"); this test is about the closed
+        // path, so it closes it (SPACE_PUBLIC_HOSTING=off still does).
+        assert.strictEqual(load({ NODE_ENV: 'test', BASE_URL: 'https://openvibe.space' }).publicHosting, true, 'open by default');
+        const config = load({ NODE_ENV: 'test', BASE_URL: 'https://openvibe.space', SPACE_WORKER: 'off', SPACE_MIN_FREE_BYTES: '0', SPACE_PUBLIC_HOSTING: 'off' });
         assert.strictEqual(config.publicHosting, false);
         assert.strictEqual(config.sitesDomain, 'openvibe.website');
         const app = await createApp({ db, auth, hostingConfig: config, storageDir: dir });
