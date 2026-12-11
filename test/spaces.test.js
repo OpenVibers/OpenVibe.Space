@@ -37,7 +37,8 @@ function fakeAi() {
 
 (async () => {
     const ai = fakeAi();
-    const t = await boot({ spacesAiClient: ai.client });
+    // The size refusal is tested at a 1 MiB space (12-11: the default is 16 MiB now).
+    const t = await boot({ env: { SPACE_SPACE_MAX_BYTES: String(1024 * 1024) }, spacesAiClient: ai.client });
     const { csrfToken } = require('../server/auth/forms');
     const alice = t.user('alice'), bob = t.user('bob'), carol = t.user('carol');
     const csrf = (u) => csrfToken(t.config, { subject: u.subject });

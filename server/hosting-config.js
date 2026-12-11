@@ -122,13 +122,16 @@ function load(env = process.env) {
 
         uploads: {
             // Largest request body accepted for one deploy (the compressed archive or all multipart parts).
-            maxUploadBytes: int(env.SPACE_MAX_UPLOAD_BYTES, 100 * MiB),
+            // 12-11 (the owner: "why are we still capping shit … the cap should be … larger … just make sure rate limits are
+            // tuned well"): 512 MiB a deploy (was 100; PowerChat's previews were 124 MiB). The host has 125 GB of memory
+            // and the disk guard below still refuses an upload with under 5 GiB free.
+            maxUploadBytes: int(env.SPACE_MAX_UPLOAD_BYTES, 512 * MiB),
             // Largest size an archive may unpack to (also capped by the project's storage quota). The
             // unpacked files are held in memory while they are checked, so this bounds what a small
             // gzip bomb can cost, whatever quota staff grant a project.
-            maxUnpackedBytes: int(env.SPACE_MAX_UNPACKED_BYTES, 256 * MiB),
+            maxUnpackedBytes: int(env.SPACE_MAX_UNPACKED_BYTES, 1024 * MiB),
             // Uploads read and validated at the same time, service-wide (each is held in memory).
-            maxConcurrent: int(env.SPACE_MAX_CONCURRENT_UPLOADS, 2),
+            maxConcurrent: int(env.SPACE_MAX_CONCURRENT_UPLOADS, 4),
             // Uploads are refused while the object store's filesystem has less than this free. The
             // disk is shared with every other service on the host (Live, Media, databases), so a
             // tenant must never be able to fill it.
@@ -136,17 +139,19 @@ function load(env = process.env) {
         },
         // Projects one person may own (each gets the per-project quotas below).
         projects: {
-            maxPerOwner: int(env.SPACE_MAX_PROJECTS_PER_OWNER, 10),
+            maxPerOwner: int(env.SPACE_MAX_PROJECTS_PER_OWNER, 25),
         },
-        // Public hosting is owner-gated (plan T20/O34: the owner's go-ahead, a DMCA designated agent and a Public
-        // Suffix List entry come first). Until SPACE_PUBLIC_HOSTING=on only OpenVibe staff can create projects, and the
-        // front page says hosting is not open yet; everything else about the engine is unchanged.
-        publicHosting: String(env.SPACE_PUBLIC_HOSTING || 'off').trim().toLowerCase() === 'on',
+        // Public hosting is open (the owner, 12-11: "All this shit should be enabled and configured and set up and ready
+        // to go … Don't leave shit off"). Everyone signed in can create projects and publish; SPACE_PUBLIC_HOSTING=off
+        // closes it again (only OpenVibe staff create projects then). Takedowns, the per-project quotas, the deploy rate
+        // and the disk guard keep applying.
+        publicHosting: String(env.SPACE_PUBLIC_HOSTING || 'on').trim().toLowerCase() !== 'off',
 
         // Per-project quotas (a row in space_quotas overrides them per project; only staff set it).
         quotas: {
-            production: quota('SPACE_QUOTA_', { storageBytes: 1024 * MiB, deploysPerDay: 50, maxFiles: 10000, maxFileBytes: 25 * MiB, sites: 10, customDomains: 5 }),
-            sandbox: quota('SPACE_SANDBOX_QUOTA_', { storageBytes: 100 * MiB, deploysPerDay: 20, maxFiles: 2000, maxFileBytes: 10 * MiB, sites: 3, customDomains: 0 }),
+            // 12-11 (the owner: "it's kind of limiting how small some things are"): ten times the room.
+            production: quota('SPACE_QUOTA_', { storageBytes: 10 * 1024 * MiB, deploysPerDay: 200, maxFiles: 50000, maxFileBytes: 200 * MiB, sites: 50, customDomains: 25 }),
+            sandbox: quota('SPACE_SANDBOX_QUOTA_', { storageBytes: 1024 * MiB, deploysPerDay: 100, maxFiles: 10000, maxFileBytes: 50 * MiB, sites: 10, customDomains: 0 }),
         },
 
         domains: {
@@ -182,13 +187,13 @@ function load(env = process.env) {
         // everyone signed in; publishing follows publicHosting (or staff). The limits keep one person or one space from
         // filling the database or spending everyone's AI.
         spaces: {
-            maxPerOwner: int(env.SPACE_SPACES_PER_OWNER, 25),
-            maxFiles: int(env.SPACE_SPACE_MAX_FILES, 20),
-            maxBytes: int(env.SPACE_SPACE_MAX_BYTES, 1 * MiB),
+            maxPerOwner: int(env.SPACE_SPACES_PER_OWNER, 100),
+            maxFiles: int(env.SPACE_SPACE_MAX_FILES, 200),
+            maxBytes: int(env.SPACE_SPACE_MAX_BYTES, 16 * MiB),
             itemsPerSpace: int(env.SPACE_SPACE_ITEMS, 20000),
             itemBytes: int(env.SPACE_SPACE_ITEM_BYTES, 8 * 1024),
             kvKeysPerPerson: int(env.SPACE_SPACE_KV_KEYS, 200),
-            kvBytes: int(env.SPACE_SPACE_KV_BYTES, 16 * 1024),
+            kvBytes: int(env.SPACE_SPACE_KV_BYTES, 64 * 1024),
             writesPerMinute: int(env.SPACE_SPACE_WRITES_PER_MINUTE, 30),
             apiPerMinute: int(env.SPACE_SPACE_API_PER_MINUTE, 300),
             aiBuildsPerDay: int(env.SPACE_AI_BUILDS_PER_DAY, 20),

@@ -17,7 +17,7 @@ const { boot, check, done } = require('./stageb/boot');
         assert.strictEqual(project.owner, alice.subject);
         assert.strictEqual(project.environment, 'production');
         assert.strictEqual(project.role, 'owner');
-        assert.strictEqual(project.quota.deploys_per_day, 50);
+        assert.strictEqual(project.quota.deploys_per_day, 200);
         site = await t.site(alice, project.id, 'alice');
         assert.match(site.id, /^sit_/);
         assert.strictEqual(site.hostname, 'alice.openvibe.website');
