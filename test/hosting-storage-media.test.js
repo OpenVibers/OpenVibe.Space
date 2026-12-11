@@ -42,6 +42,19 @@ const filesOf = async (t, as, deployId) => (await t.api('GET', `/api/v1/deploys/
     const t = await boot({ env: { SPACE_OBJECT_STORE: 'media', OV_MEDIA_URL: media.url } });
     const alice = t.user('alice');
 
+    await check('a 429 from Media waits and goes on: the object is stored (12-11, a backfill met 429 after 54 files)', async () => {
+        const store = directStore(t, media, {});
+        const data = Buffer.from(`patient ${Date.now()}`);
+        const sha = shaOf(data);
+        const projectId = 'prj_00000000000000000000000001';
+        media.rateLimitNext = 2;
+        const before = media.countInits();
+        await store.put(projectId, sha, data);
+        assert.strictEqual(media.rateLimitNext, 0, 'both 429s were met');
+        assert.strictEqual(media.countInits(), before + 3, 'two waits, then the upload');
+        assert.ok(media.byHash(projectId, sha), 'and the object is in Media');
+    });
+
     await check('booting with SPACE_OBJECT_STORE=media selects the Media store', async () => {
         assert.strictEqual(t.config.objectStore.mode, 'media');
         assert.strictEqual(t.config.media.url, media.url);
