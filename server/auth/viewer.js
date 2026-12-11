@@ -83,6 +83,8 @@ function createViewerResolver({ auth, config, log = console }) {
         if (claims.typ !== undefined || claims.nonce !== undefined) return null;
         const subject = ids.isSubjectId('user', claims.subject_id) ? claims.subject_id : null;
         if (!subject) return null;
+        // Their standing (stn): a project's room follows its owner's (server/standing.js).
+        require('../standing').note(subject, claims);
         return { kind: 'user', subject, staff: staffMap.can(claims, 'staff.site.configure'), user: claimsToUser(claims) };
     }
 
