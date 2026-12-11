@@ -329,8 +329,40 @@ function createMediaStore(local, media, { isReferenced } = {}) {
      * misses for one blob share a single download.
      */
     function ensure(projectId, sha256) {
-        if (local.exists(projectId, sha256)) return Promise.resolve(local.pathFor(projectId, sha256));
-        return serialise(inflight, `ensure:${keyOf(projectId, sha256)}`, () => doEnsure(projectId, sha256));
+        if (local.exists(projectId, sha256)) { used.set(keyOf(projectId, sha256), Date.now()); return Promise.resolve(local.pathFor(projectId, sha256)); }
+        return serialise(inflight, `ensure:${keyOf(projectId, sha256)}`, () => doEnsure(projectId, sha256)).then((p) => { used.set(keyOf(projectId, sha256), Date.now()); return p; });
+    }
+
+    /*
+     * The cache, kept small (12-11, the owner: "assets on space … we don't have to have so much on the main server"). Media
+     * holds every object, so the local copies are a cache: past `maxBytes`, the least recently served go first (served
+     * this process: when; otherwise the file's own time). Never a zero-byte file (those are local only, never in Media),
+     * never one served or written in the last `keepMs`. A deleted copy comes back from Media on the next request.
+     */
+    const used = new Map();
+    function trimCache({ maxBytes, keepMs = 10 * 60 * 1000, now = Date.now() } = {}) {
+        const cap = Number(maxBytes);
+        if (!Number.isFinite(cap) || cap <= 0) return { removed: 0, freed: 0, kept: 0 };
+        const files = [];
+        let total = 0;
+        for (const o of local.list()) {
+            let st;
+            try { st = fs.statSync(o.file); } catch { continue; }
+            if (!st.isFile() || st.size === 0) continue;
+            total += st.size;
+            const key = keyOf(o.projectId, o.sha256);
+            files.push({ ...o, key, size: st.size, at: Math.max(used.get(key) || 0, st.mtimeMs) });
+        }
+        let removed = 0, freed = 0;
+        if (total <= cap) return { removed, freed, kept: total };
+        files.sort((a, b) => a.at - b.at);
+        for (const f of files) {
+            if (total <= cap) break;
+            if (now - f.at < keepMs) continue;
+            if (inflight.has(`ensure:${f.key}`) || inflight.has(`put:${f.key}`)) continue;
+            if (local.remove(f.projectId, f.sha256)) { total -= f.size; freed += f.size; removed++; used.delete(f.key); }
+        }
+        return { removed, freed, kept: total };
     }
 
     /** Delete the Media object(s) and the cache file. Callers pass only blobs no deploy references. */
@@ -375,7 +407,7 @@ function createMediaStore(local, media, { isReferenced } = {}) {
         if (failure) throw mediaFailure(`Media could not delete the objects of ${projectId}`, failure);
     }
 
-    return { ...local, put, ensure, remove, removeProject };
+    return { ...local, put, ensure, remove, removeProject, trimCache };
 }
 
 /**

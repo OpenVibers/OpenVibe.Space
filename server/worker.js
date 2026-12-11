@@ -8,6 +8,8 @@
  *   object sweep     hourly: objects on disk that no deploy row references (an upload that failed
  *                    after writing objects) and interrupted temp files are removed after an hour
  *   outbox prune     daily: sent events older than seven days
+ *   cache trim       hourly, with SPACE_OBJECT_STORE=media only: the local copies past SPACE_CACHE_BYTES go, least
+ *                    recently served first (Media keeps every object; a trimmed one comes back on the next request)
  */
 const fs = require('fs');
 
@@ -51,14 +53,27 @@ function createWorker({ config, store, domains, blobs, outbox, log = console }) 
         return removed;
     }
 
+    /** With the Media store: keep the local cache under its cap. Without it the disk is the store: never. */
+    function trimCache() {
+        if (typeof blobs.trimCache !== 'function') return null;
+        const max = config.objectStore && config.objectStore.cacheBytes;
+        const r = blobs.trimCache({ maxBytes: max });
+        if (r.removed) log.info && log.info(`[Space] cache trim: ${r.removed} local copies (${(r.freed / 1048576).toFixed(1)} MB) freed; ${(r.kept / 1048576).toFixed(1)} MB kept`);
+        return r;
+    }
+
     return {
         domainTick,
         sweepObjects,
+        trimCache,
         start() {
             if (!config.worker.enabled) return;
             const every = (ms, fn) => { const t = setInterval(fn, ms); t.unref(); timers.push(t); };
             every(config.domains.recheckIntervalMs, domainTick);
-            every(3600 * 1000, async () => { try { await sweepObjects(); } catch (err) { log.warn('[Space] object sweep failed:', err.message); } });
+            every(3600 * 1000, async () => {
+                try { await sweepObjects(); } catch (err) { log.warn('[Space] object sweep failed:', err.message); }
+                try { trimCache(); } catch (err) { log.warn('[Space] cache trim failed:', err.message); }
+            });
             every(24 * 3600 * 1000, async () => { try { await outbox.outbox.prune(); } catch (err) { log.warn('[Space] outbox prune failed:', err.message); } });
             setTimeout(domainTick, 5000).unref();
         },

@@ -59,6 +59,8 @@ function load(env = process.env) {
         // Space's Network service principal (OV_OAUTH_CLIENT_ID/SECRET), audience openvibe.media.
         objectStore: {
             mode: String(env.SPACE_OBJECT_STORE || '').toLowerCase() === 'media' ? 'media' : 'local',
+            // With Media: how much the local cache may keep (bytes; 0 = no cap). Default 2 GiB.
+            cacheBytes: (() => { const n = Number(env.SPACE_CACHE_BYTES); return Number.isFinite(n) && n >= 0 && String(env.SPACE_CACHE_BYTES || '').trim() !== '' ? n : 2 * 1024 ** 3; })(),
         },
         // OpenVibe.Git (plan §AD.10 step 2, domain/git-publish.js): where a site published from a person's repository
         // asks Git to send it (Git sends the files; Host never fetches one). Its public address names the repository.
