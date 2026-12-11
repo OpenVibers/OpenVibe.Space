@@ -164,6 +164,8 @@ function createLocalStore(root) {
  * deploy re-used after the caller found it unreferenced keeps its Media copy.
  */
 function createMediaStore(local, media, { isReferenced } = {}) {
+    // A test may shorten Media's asked waits (media.retryScale, 0..1); production waits what Media asks.
+    const retryScale = Number.isFinite(Number(media && media.retryScale)) ? Math.max(0, Math.min(1, Number(media.retryScale))) : 1;
     const { createObjectsClient } = require('openvibe-sdk/media');           // v2 object API
     const { createServiceTokenClient } = require('openvibe-sdk/auth');
     if (!media || !media.url) throw new Error('SPACE_OBJECT_STORE=media needs OV_MEDIA_URL (the internal OpenVibe.Media base URL)');
@@ -272,7 +274,7 @@ function createMediaStore(local, media, { isReferenced } = {}) {
         }
         let obj;
         try {
-            obj = await objects.upload(data, {
+            obj = await uploadPatiently(data, {
                 kind: 'file', visibility: 'private', mimeType: 'application/octet-stream',
                 filename: sha256, contentHash: sha256,
                 metadata: { project_id: projectId, sha256 },
@@ -282,6 +284,25 @@ function createMediaStore(local, media, { isReferenced } = {}) {
         }
         known.set(keyOf(projectId, sha256), obj.id);
         return changed;
+    }
+
+    /**
+     * Media's "slow down" is not a refusal (12-11: a 144-file backfill met 429 after 54, and a deploy of more than about
+     * 50 files would have failed). A 429 or 503 waits what Media asks (retry_after_seconds, else 1, 2, 4 s), at most
+     * 20 s a time and three times, so a deploy request stays inside the proxy's minute.
+     */
+    async function uploadPatiently(data, opts) {
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await objects.upload(data, opts);
+            } catch (err) {
+                const status = err && (err.status || (err.problem && err.problem.status));
+                if (attempt >= 3 || !(status === 429 || status === 503)) throw err;
+                const asked = Number(err && err.problem && err.problem.retry_after_seconds);
+                const waitMs = Math.min(20000, Number.isFinite(asked) && asked > 0 ? asked * 1000 : 1000 * 2 ** attempt);
+                await new Promise((r) => setTimeout(r, Math.max(0, waitMs * retryScale)));
+            }
+        }
     }
 
     /** Cache the bytes locally (as today), then write through to Media. Rejects if Media refuses. */

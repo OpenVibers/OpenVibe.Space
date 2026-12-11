@@ -14,6 +14,7 @@
  *   media.failUploadAfter = n     refuse inits once n have succeeded (fail mid-deploy)
  *   media.delayContentMs = ms     delay the signed content GET (a stalled download)
  *   media.failDelete = true       every delete answers 500
+ *   media.rateLimitNext = n       the next n inits answer 429 rate_limited with retry_after_seconds (then they pass)
  *   media.tamper.add(id)          the signed content GET answers other bytes
  *   media.countInits()            init requests so far
  *   media.acceptedInits()         inits that were allowed (the rest were refused)
@@ -55,6 +56,11 @@ function startMedia({ app = 'space' } = {}) {
             if (rel === null) return json(res, 404, { code: 'media.not_found' });
 
             if (rel === '' && req.method === 'POST') {
+                if (media.rateLimitNext > 0) {
+                    media.rateLimitNext--;
+                    res.setHeader('Retry-After', '1');
+                    return json(res, 429, { type: 'https://openvibe.network/problems/rate_limited', title: 'Too Many Requests', status: 429, code: 'rate_limited', detail: 'slow down', retry_after_seconds: 1 });
+                }
                 if (media.failUpload || (media.failUploadAfter != null && acceptedInits >= media.failUploadAfter)) {
                     return json(res, 403, { code: 'media.object.denied', detail: 'the fake refuses every upload' });
                 }
