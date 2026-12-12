@@ -28,7 +28,8 @@
         if (name === 'archive' && (files.length !== 1 || !/\.(tar|tgz|tar\.gz)$/i.test(files[0].name))) return 'Choose one .tar, .tgz or .tar.gz archive.';
         if (name === 'folder' && files.length > limits.files) return 'This project allows at most ' + limits.files + ' files in one deploy.';
         if (name === 'folder' && files.some(function (file) { return file.size > limits.file; })) return 'A file is larger than this project’s per-file limit of ' + OVUpload.size(limits.file) + '.';
-        if (files.reduce(function (total, file) { return total + file.size; }, 0) > limits.upload) return 'This upload is larger than ' + OVUpload.size(limits.upload) + '.';
+        // In pieces (Shared's ov-transfer) a deploy is not one request, so only the project's storage bounds it (Space says).
+        if (!window.OVTransfer && files.reduce(function (total, file) { return total + file.size; }, 0) > limits.upload) return 'This upload is larger than ' + OVUpload.size(limits.upload) + '.';
         return '';
     }
     function accept(name, fileList) {
@@ -71,10 +72,60 @@
         input.hidden = true;
     });
 
+    /**
+     * 12-12: a folder, or an archive past ~90 MB, goes in pieces through Shared's ov-transfer (Cloudflare refuses a request
+     * over 100 MB): the file list first, then only the files Space does not have yet (a redeploy sends only what changed),
+     * every request at most 64 MiB, retried on its own, with speed and time left; a reload resumes it. Hidden files Space
+     * would refuse (.DS_Store, .git/…) are left out and named. Without ov-transfer the form posts as before.
+     */
+    var PIECES_OVER = 90 * 1024 * 1024;
+    function hidden(path) { return path.split('/').some(function (seg, i) { return seg.charAt(0) === '.' && !(i === 0 && seg === '.well-known'); }); }
+    async function sendPieces(name, files, button) {
+        var csrf = form.querySelector('input[name="csrf"]');
+        var mode = form.querySelector('input[name="mode"]:checked');
+        var rootEl = form.querySelector('input[name="root"]');
+        meter.update({ state: 'processing', done: 0, total: 0, message: name === 'archive' ? 'Opening the archive' : 'Getting the files ready' });
+        var list = name === 'archive' ? await OVTransfer.untar(files[0])
+            : files.map(function (f) { var p = f.webkitRelativePath || f.name; var i = p.indexOf('/'); return { path: i > 0 ? p.slice(i + 1) : p, blob: f }; });
+        var root = rootEl ? rootEl.value.trim().replace(/^\/+|\/+$/g, '') : '';
+        if (root) list = list.filter(function (f) { return f.path.indexOf(root + '/') === 0; }).map(function (f) { return { path: f.path.slice(root.length + 1), blob: f.blob }; });
+        var left = list.filter(function (f) { return hidden(f.path); });
+        list = list.filter(function (f) { return !hidden(f.path); });
+        if (!list.length) throw new Error(root ? 'Nothing is inside ' + root + '/.' : 'There are no files to deploy.');
+        var note = left.length ? 'Left out ' + left.length + ' hidden file' + (left.length === 1 ? '' : 's') + ' Space does not publish (' + left.slice(0, 3).map(function (f) { return f.path; }).join(', ') + (left.length > 3 ? ', …' : '') + '). ' : '';
+        var job = OVTransfer.send(list, {
+            adapter: OVTransfer.pieces({ begin: form.action, base: '/uploads', headers: { 'X-OV-CSRF': csrf ? csrf.value : '' }, body: { mode: mode ? mode.value : 'activate' }, redirect: function (id) { return '/deploys/' + id; } }),
+            resumeKey: form.action,
+            onProgress: function (p) {
+                var msg = { hashing: 'Checking your files', checking: 'Asking Space what it already has', publishing: 'Publishing' }[p.phase];
+                if (p.phase === 'sending') meter.update({ state: p.state === 'paused' ? 'paused' : 'sending', done: p.done, total: p.total });
+                else if (p.phase === 'processing' || p.phase === 'publishing') meter.update({ state: 'processing', done: p.total, total: p.total, message: note + 'Publishing' });
+                else if (msg) meter.update({ state: 'processing', done: 0, total: 0, message: note + (p.message || msg) });
+            },
+        });
+        var r = await job.done;
+        meter.update({ state: 'done', message: note + (r && r.deploy_id ? 'Deployed.' : 'Nothing new to send: deployed.') });
+        window.location.assign((r && r.redirect) || (r && r.deploy_id ? '/deploys/' + r.deploy_id : form.action.replace(/\/deploys$/, '')));
+    }
+
     function send() {
         if (sending) return;
         var files = selected.folder.length ? selected.folder : selected.archive;
         var name = selected.folder.length ? 'folder' : 'archive';
+        if (window.OVTransfer && (name === 'folder' || files[0].size > PIECES_OVER)) {
+            var problem0 = validate(name, files);
+            if (problem0) return fail(problem0);
+            sending = true; error.hidden = true;
+            var button0 = form.querySelector('[type="submit"]');
+            button0.disabled = true;
+            form.querySelectorAll('.ov-upload__remove').forEach(function (remove) { remove.disabled = true; });
+            sendPieces(name, files, button0).catch(function (err) {
+                sending = false; button0.disabled = false;
+                form.querySelectorAll('.ov-upload__remove').forEach(function (remove) { remove.disabled = false; });
+                meter.update({ state: 'failed', message: (err && err.message) || 'The deploy could not be sent. Try again: what arrived is kept.' });
+            });
+            return;
+        }
         var problem = validate(name, files);
         if (problem) return fail(problem);
         sending = true; error.hidden = true;

@@ -8,6 +8,8 @@
  */
 const crypto = require('crypto');
 const ovServe = require('openvibe-shared/serve');
+/** Shared's transfer engine (deploys in pieces), once the pinned openvibe-shared has it (4.416.0); hosting-upload.js asks. */
+const transferTag = () => { try { return `<script src="${ovServe.url('ov-transfer.js')}" defer></script>`; } catch { return ''; } };
 const shell = require('openvibe-shared/shell');
 const appIcon = require('openvibe-shared/app-icon');
 const fs = require('fs');
@@ -145,7 +147,7 @@ function renderPage(o) {
         navbar: nav, home: '/', navLinks: nav.links.map(({ label, href }) => ({ label, href })),
         footer: { service: 'space', variant: 'auto', path: o.canonicalPath, updates: '/updates' },   // full on the front page only (Shared 4.19)
         head: [`<script src="${ovServe.url('kit-web.js')}" defer></script>`,
-            o.uploadKit ? `<script src="${ovServe.url('ov-upload.js')}" defer></script><script src="${asset('js/hosting-upload.js')}" defer></script>` : '',
+            o.uploadKit ? `<script src="${ovServe.url('ov-upload.js')}" defer></script>${transferTag()}<script src="${asset('js/hosting-upload.js')}" defer></script>` : '',
             o.published ? `<meta property="article:published_time" content="${escapeHtml(o.published)}">` : '',
             o.modified ? `<meta property="article:modified_time" content="${escapeHtml(o.modified)}">` : '',
             // Space's own icon file is the one the tab shows (public/assets/logo.svg, built by
