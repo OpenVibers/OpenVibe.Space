@@ -3,11 +3,11 @@
  * Host's own identifiers: <prefix>_<ULID> (the contracts ULID, so they sort by creation time).
  *
  *   prj_  project (until OpenVibe.Network has projects; then it references network_project_id)
- *   sit_  site    dpl_ deploy    dom_ domain
+ *   sit_  site    dpl_ deploy    dom_ domain    upl_ upload (a deploy sent in pieces)
  */
 const { ids } = require('openvibe-contracts');
 
-const PREFIX = { project: 'prj', site: 'sit', deploy: 'dpl', domain: 'dom' };
+const PREFIX = { project: 'prj', site: 'sit', deploy: 'dpl', domain: 'dom', upload: 'upl' };
 const ULID = '[0-9A-HJKMNP-TV-Z]{26}';
 const RE = Object.fromEntries(Object.entries(PREFIX).map(([k, p]) => [k, new RegExp(`^${p}_${ULID}$`)]));
 

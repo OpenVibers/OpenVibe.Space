@@ -13,13 +13,15 @@ const { checkPath, contentTypeFor, PathError } = require('./paths');
 const { normaliseName } = require('./archive');
 
 const MAX_PROBLEMS = 50;
+const SHA_RE = /^[0-9a-f]{64}$/;
 
 function sha256(data) {
     return crypto.createHash('sha256').update(data).digest('hex');
 }
 
 /**
- * entries: [{ path, data }]. limits: { maxFiles, maxFileBytes, maxTotalBytes }.
+ * entries: [{ path, data }], or [{ path, sha256, size }] for a deploy sent in pieces (its file list comes first, the
+ * bytes later, checked against the sha256 as they arrive). limits: { maxFiles, maxFileBytes, maxTotalBytes }.
  * -> { ok: true, manifest, manifestSha256, files, warnings } | { ok: false, code, problems, warnings }
  */
 function buildManifest(entries, limits) {
@@ -44,9 +46,15 @@ function buildManifest(entries, limits) {
         seen.add(p);
         const t = contentTypeFor(p);
         if (t.refused) { problem(t.code, `"${p}": ${t.refused}`); continue; }
-        if (e.data.length > limits.maxFileBytes) { problem('quota.max_file_bytes', `"${p}" is ${e.data.length} bytes; the limit per file is ${limits.maxFileBytes}`); continue; }
-        total += e.data.length;
-        files.push({ path: p, sha256: sha256(e.data), size: e.data.length, content_type: t.contentType, data: e.data });
+        const listed = e.data == null;
+        if (listed && (!SHA_RE.test(String(e.sha256 || '')) || !Number.isSafeInteger(e.size) || e.size < 0)) {
+            problem('deploy.invalid_file', `"${p}": a listed file needs its sha256 (64 lowercase hex) and its size in bytes`);
+            continue;
+        }
+        const size = listed ? e.size : e.data.length;
+        if (size > limits.maxFileBytes) { problem('quota.max_file_bytes', `"${p}" is ${size} bytes; the limit per file is ${limits.maxFileBytes}`); continue; }
+        total += size;
+        files.push({ path: p, sha256: listed ? e.sha256 : sha256(e.data), size, content_type: t.contentType, data: listed ? null : e.data });
     }
     if (total > limits.maxTotalBytes) problem('deploy.too_large', `the files add up to ${total} bytes; at most ${limits.maxTotalBytes} are allowed`);
 
