@@ -55,7 +55,7 @@ function load(env = process.env) {
         // Tenant objects: local disk is the store and the read cache. SPACE_OBJECT_STORE=media writes
         // every object through to OpenVibe.Media as well (Space's own namespace `space`, keyed per
         // project, sha256 as content_hash) and serves a local miss from there; unset keeps the local
-        // store exactly as it is. OV_MEDIA_URL is the internal Media base URL; the credential is
+        // store exactly as it is. OV_MEDIA_INTERNAL_URL (else OV_MEDIA_URL) is the internal Media base URL; the credential is
         // Space's Network service principal (OV_OAUTH_CLIENT_ID/SECRET), audience openvibe.media.
         objectStore: {
             mode: String(env.SPACE_OBJECT_STORE || '').toLowerCase() === 'media' ? 'media' : 'local',
@@ -69,7 +69,9 @@ function load(env = process.env) {
             url: trim(env.OV_GIT_URL || 'https://git.openvibe.codes'),
         },
         media: {
-            url: trim(env.OV_MEDIA_URL || 'http://127.0.0.1:4100'),
+            // 12-12: the internal address wins (production named both and this read only OV_MEDIA_URL, its public one, so
+            // every stored file went out through Cloudflare and back); OV_MEDIA_URL stays as the fallback.
+            url: trim(env.OV_MEDIA_INTERNAL_URL || env.OV_MEDIA_URL || 'http://127.0.0.1:4100'),
             namespace: String(env.OV_MEDIA_NAMESPACE || 'space').trim() || 'space',
             scope: 'media.object.upload media.object.read media.object.list media.object.delete',
         },

@@ -39,6 +39,9 @@ const PREVIEW_TTL_MS = 60 * 60 * 1000;
 // A full commit id: SHA-1 (40) or SHA-256 (64) object names, lowercase hex.
 const COMMIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const GIT_COLS = 'g.provider AS git_provider, g.repo_url AS git_repo_url, g.ref AS git_ref, g.commit_sha AS git_commit_sha';
+/** Storing a deploy's new files: this many at once, with at most this many bytes of them in memory together. */
+const STORE_PARALLEL = 6;
+const STORE_INFLIGHT_BYTES = 256 * 1024 * 1024;
 const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${n} B`);
 
 function createDeploys({ store, config = null, access, projects, sites, blobs, outbox, takedowns, log = console, indexnow = null }) {
@@ -204,18 +207,40 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
         // Objects first (idempotent, content-addressed); rows only after they are durable. With the
         // Media store this is where a deploy waits for Media to acknowledge every object: a refusal
         // fails the deploy, recorded with its log, instead of publishing a local-only success.
+        // 12-12: several at once (a 124-file, 60 MB deploy spent ~50 s storing them one by one: each object is a few round
+        // trips to Media), at most STORE_PARALLEL files and STORE_INFLIGHT_BYTES in memory together.
         const stored = [];
-        let current = null;
+        const tried = [];
         try {
-            for (const f of fresh.values()) {
-                current = f.sha256;
-                await blobs.put(project.id, f.sha256, f.data != null ? f.data : await dataOf(f));
-                stored.push(f.sha256);
-            }
+            const queue = [...fresh.values()];
+            let failure = null;
+            let inflight = 0;
+            const waiters = [];
+            const room = (size) => inflight === 0 || inflight + size <= STORE_INFLIGHT_BYTES;
+            const worker = async () => {
+                while (queue.length && !failure) {
+                    const f = queue.shift();
+                    while (!room(f.size) && !failure) await new Promise((r) => waiters.push(r));
+                    if (failure) break;
+                    inflight += f.size;
+                    tried.push(f.sha256);
+                    try {
+                        await blobs.put(project.id, f.sha256, f.data != null ? f.data : await dataOf(f));
+                        stored.push(f.sha256);
+                    } catch (err) {
+                        failure = failure || err;
+                    } finally {
+                        inflight -= f.size;
+                        waiters.splice(0).forEach((r) => r());
+                    }
+                }
+            };
+            await Promise.all(Array.from({ length: Math.max(1, Math.min(STORE_PARALLEL, queue.length)) }, worker));
+            if (failure) throw failure;
         } catch (err) {
             // Name every object this failed deploy left behind so an orphan is traceable: the ones
-            // Media already acknowledged, plus the one being written when it refused.
-            const left = [...stored, ...(current && !stored.includes(current) ? [current] : [])];
+            // Media already acknowledged, plus the ones being written when it refused.
+            const left = [...new Set([...stored, ...tried])];
             log.error('[Space] object store refused a deploy:', project.id, err.code || err.message,
                 `objects left by the failed deploy: ${left.length ? left.join(' ') : 'none'}`);
             await fail(502, 'storage.object_store', [{ code: 'storage.object_store', message: 'the object store could not store this deploy; nothing was published' }],
