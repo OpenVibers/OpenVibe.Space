@@ -33,6 +33,12 @@ function createDashboard(ctx) {
     function fail(req, res, err) {
         if (err instanceof ApiError || (err && Number.isInteger(err.status) && err.code)) {
             if (err.status === 401) return res.redirect(303, `/auth/login?next=${encodeURIComponent(req.originalUrl)}`);
+            // A refused form (12-12, Codex's newcomer walk, UI note 617: "Create site" ended on "Something went wrong" for a
+            // name with a space): back to the page it came from, the reason in words where the person is, the form kept.
+            if (req.method === 'POST' && err.status >= 400 && err.status < 500) {
+                const from = sameSitePath(req);
+                if (from) return res.redirect(303, back(from, sentence(err.message), 'error'));
+            }
             return page(req, res, err.status, 'Error', pages.errorPage({ status: err.status, message: err.message }));
         }
         log.error('[Space dashboard]', err && err.stack ? err.stack : err);
@@ -60,6 +66,18 @@ function createDashboard(ctx) {
     /** A staff takedown outranks any other notice: members must see why nothing is served. */
     const takedownNotice = (t) => (t ? { kind: 'error', text: `This ${t.scope} was taken down by OpenVibe staff: ${t.reason}. Nothing of it is served, and nothing can be published or deleted, until staff lift the takedown.` } : null);
     const back = (path, text, kind) => `${path}?notice=${encodeURIComponent(text)}${kind ? `&kind=${kind}` : ''}`;
+    /** The dashboard page a form was sent from (its own path, never another site's), or null. */
+    function sameSitePath(req) {
+        try {
+            const r = new URL(String(req.get('referer') || ''));
+            if (r.origin !== new URL(config.baseUrl).origin || !r.pathname.startsWith('/')) return null;
+            return r.pathname;
+        } catch { return null; }
+    }
+    /** A refusal as a sentence: a capital first, a full stop last. */
+    const sentence = (m) => { const t = String(m || 'That did not work').trim(); return (t.charAt(0).toUpperCase() + t.slice(1)).replace(/([^.!?])$/, '$1.'); };
+    /** What a person types as a site's name, as an address: "My Site!" → "my-site". */
+    const asAddress = (v) => String(v || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 
     // ── Pages ───────────────────────────────────────────────
     // What shipped on OpenVibe.Space: the shared update log every OpenVibe site has.
@@ -109,7 +127,7 @@ function createDashboard(ctx) {
     router.post('/projects/:id/sites', action(async (req) => {
         const project = await projects.get(req.params.id);
         await access.authorize(project, req.viewer, 'read');
-        const s = await sites.create(req.viewer, project, { name: req.body.name });
+        const s = await sites.create(req.viewer, project, { name: asAddress(req.body.name) || String(req.body.name || '') });
         return back(`/sites/${s.id}`, `Site created: ${siteUrl(s)}`);
     }));
     router.post('/projects/:id/members', action(async (req) => {
