@@ -10,7 +10,7 @@ const { renderPage } = require('../render/hosting-layout');
 const pages = require('../render/hosting-pages');
 const { csrfToken, checkCsrf, sameOrigin } = require('../auth/forms');
 const { readUpload, UploadError } = require('./upload');
-const { ApiError, privateNoStore } = require('./errors');
+const { ApiError, privateNoStore, sendError } = require('./errors');
 
 function createDashboard(ctx) {
     const { config, projects, sites, deploys, domains, siteConfig, siteSources, gitPublish, viewers, access, log = console } = ctx;
@@ -225,8 +225,48 @@ function createDashboard(ctx) {
         return back(`/sites/${domain.site_id}`, `${domain.hostname} removed.`);
     }));
 
+    /**
+     * A deploy sent in pieces from this dashboard (Shared's ov-transfer in hosting-upload.js; 12-12, Cloudflare refuses a
+     * request over 100 MB): the API's calls (server/domain/uploads.js) on the dashboard session, same-origin, with the
+     * page's form token in X-OV-CSRF. JSON answers; a finished deploy names the page to open.
+     */
+    const pieceJson = express.json({ limit: '32mb' });
+    const pieceAuth = (req) => {
+        if (req.viewer.kind !== 'user') throw new ApiError(401, 'auth.required', 'sign in first');
+        if (!sameOrigin(config, req) || !checkCsrf(config, req.viewer, req.get('x-ov-csrf'))) throw new ApiError(403, 'form.invalid', 'this page expired; reload it and try again');
+    };
+    const deployed = (r) => ({ deploy_id: r.deploy.id, redirect: `/deploys/${r.deploy.id}`, preview: Boolean(r.preview), activated: Boolean(r.activated && r.activated.changed) });
+    const piece = (fn) => async (req, res) => {
+        try {
+            pieceAuth(req);
+            const out = await fn(req);
+            if (res.headersSent) return;
+            if (out && out.deployed) return res.status(201).json(deployed(out.deployed));
+            if (out && out.pending) return res.status(202).json({ upload: out.upload });
+            res.status(out && out.upload && !out.deploy_id ? 202 : 200).json(out);
+        } catch (err) {
+            if (!req.complete || err.closeConnection) res.set('Connection', 'close');
+            if (!res.headersSent) sendError(res, req, err);
+        }
+    };
+    const tpOf = (req) => req.ov && req.ov.traceparent;
+    async function beginPieces(req, res) {
+        await piece(async () => {
+            await new Promise((ok, no) => pieceJson(req, res, (err) => (err ? no(new ApiError(400, 'request.invalid_json', 'the file list is not valid JSON, or is larger than 32 MB')) : ok())));
+            const mode = ['activate', 'ready', 'preview'].includes(req.body && req.body.mode) ? req.body.mode : 'ready';
+            return await ctx.uploads.begin(req.viewer, req.params.id, { ...req.body, activate: mode === 'activate', preview: mode === 'preview' }, { traceparent: tpOf(req) });
+        })(req, res);
+    }
+    router.get('/uploads/:id', piece((req) => ctx.uploads.status(req.viewer, req.params.id)));
+    router.put('/uploads/:id/files/:sha256', piece((req) => ctx.uploads.putPiece(req.viewer, req.params.id, req.params.sha256, null, req)));
+    router.put('/uploads/:id/files/:sha256/parts/:n', piece((req) => ctx.uploads.putPiece(req.viewer, req.params.id, req.params.sha256, Number(req.params.n), req)));
+    router.post('/uploads/:id/files', piece((req) => ctx.uploads.putBatch(req.viewer, req.params.id, req)));
+    router.post('/uploads/:id/finish', piece((req) => ctx.uploads.finish(req.viewer, req.params.id, { traceparent: tpOf(req) })));
+    router.delete('/uploads/:id', piece((req) => ctx.uploads.cancel(req.viewer, req.params.id)));
+
     // Upload: multipart; the form token is checked after the body is parsed (Origin before).
     router.post('/sites/:id/deploys', async (req, res) => {
+        if (/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) return beginPieces(req, res);
         let release = null;
         try {
             if (req.viewer.kind !== 'user') throw new ApiError(401, 'auth.required', 'sign in first');

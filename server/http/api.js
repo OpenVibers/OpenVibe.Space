@@ -14,6 +14,8 @@
  *              POST /deploys/:id/activate · POST /sites/:id/rollback              space.deploy.create
  *              DELETE /deploys/:id                                                space.site.manage
  *              POST /sites/:id/source/deploys (the project's CI posts a build; always a preview)
+ *   in pieces  POST /sites/:id/deploys with a JSON file list · GET/DELETE /uploads/:id · PUT /uploads/:id/files/:sha256
+ *              [/parts/:n] · POST /uploads/:id/files (many small) · POST /uploads/:id/finish     space.deploy.create
  *                                                                                 space.deploy.create
  *   domains    GET/POST /sites/:id/domains · POST /domains/:id/verify
  *              DELETE /domains/:id                                                space.domain.manage
@@ -29,7 +31,7 @@ const out = require('./serialize');
 const truthy = (v) => v === true || v === 1 || ['1', 'true', 'yes', 'on'].includes(String(v || '').toLowerCase());
 
 function createApi(ctx) {
-    const { config, projects, sites, deploys, domains, siteConfig, siteSources, viewers, takedowns } = ctx;
+    const { config, projects, sites, deploys, uploads, domains, siteConfig, siteSources, viewers, takedowns } = ctx;
     const router = express.Router();
 
     // CORS for first-party browser origins presenting a Bearer token (never credentials/cookies).
@@ -38,7 +40,7 @@ function createApi(ctx) {
         if (origin && config.apiCorsOrigins.includes(origin)) {
             res.set('Access-Control-Allow-Origin', origin);
             res.vary('Origin');
-            res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, traceparent, X-OpenVibe-Request-Id');
+            res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, traceparent, X-OpenVibe-Request-Id, X-OV-Part-SHA256');
             res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
             res.set('Access-Control-Max-Age', '600');
         }
@@ -158,6 +160,7 @@ function createApi(ctx) {
      * (query or form fields) and always lands as the site's preview.
      */
     async function receive(req, res, { git = false } = {}) {
+        if (!git && isJson(req)) return beginPieces(req, res);
         let release = null;
         try {
             const pre = await deploys.precheck(req.viewer, req.params.id);
@@ -199,6 +202,51 @@ function createApi(ctx) {
             if (release) release();
         }
     }
+    /**
+     * Deploys in pieces (server/domain/uploads.js; 12-12, PowerChat's 125 MiB preview: Cloudflare refuses a request over
+     * 100 MB). The file list comes first; the files Space lacks follow a piece at a time; finish publishes.
+     */
+    const isJson = (req) => /^application\/json\b/i.test(String(req.headers['content-type'] || ''));
+    const bigJson = express.json({ limit: '32mb' });
+    async function deployReply(r) {
+        const site = await sites.get(r.deploy.site_id);
+        return { deploy: out.deploy(r.deploy, { active: site.active_deploy_id === r.deploy.id, log: r.log }), activated: r.activated == null ? site.active_deploy_id === r.deploy.id : Boolean(r.activated && r.activated.changed), preview: r.preview == null ? r.deploy.source === 'preview' : r.preview, url: siteUrl(sites.defaultHostname(site.name)) };
+    }
+    async function beginPieces(req, res) {
+        try {
+            await new Promise((ok, no) => bigJson(req, res, (err) => (err ? no(new ApiError(400, 'request.invalid_json', 'the file list is not valid JSON, or is larger than 32 MB')) : ok())));
+            const r = await uploads.begin(req.viewer, req.params.id, req.body, { query: req.query, traceparent: tp(req) });
+            if (r.deployed) return res.status(201).json(await deployReply(r.deployed));
+            res.status(202).json(r);
+        } catch (err) {
+            if (!res.headersSent) sendError(res, req, err);
+        }
+    }
+    /** A request that carries bytes: refused before they were read, the connection closes instead of draining them. */
+    const piece = (fn) => async (req, res) => {
+        try {
+            const body = await fn(req);
+            if (!res.headersSent) res.status(200).json(body);
+        } catch (err) {
+            if (!req.complete || err.closeConnection) res.set('Connection', 'close');
+            if (!res.headersSent) sendError(res, req, err);
+        }
+    };
+    router.get('/uploads/:id', guard('space.deploy.create'), run(async (req) => await uploads.status(req.viewer, req.params.id)));
+    router.put('/uploads/:id/files/:sha256', guard('space.deploy.create'), piece((req) => uploads.putPiece(req.viewer, req.params.id, req.params.sha256, null, req)));
+    router.put('/uploads/:id/files/:sha256/parts/:n', guard('space.deploy.create'), piece((req) => uploads.putPiece(req.viewer, req.params.id, req.params.sha256, Number(req.params.n), req)));
+    router.post('/uploads/:id/files', guard('space.deploy.create'), piece((req) => uploads.putBatch(req.viewer, req.params.id, req)));
+    router.post('/uploads/:id/finish', guard('space.deploy.create'), async (req, res) => {
+        try {
+            const r = await uploads.finish(req.viewer, req.params.id, { traceparent: tp(req) });
+            if (r.pending) return res.status(202).json({ upload: r.upload });
+            res.status(201).json(await deployReply(r.deployed));
+        } catch (err) {
+            if (!res.headersSent) sendError(res, req, err);
+        }
+    });
+    router.delete('/uploads/:id', guard('space.deploy.create'), run(async (req) => await uploads.cancel(req.viewer, req.params.id)));
+
     const noActivate = () => new ApiError(422, 'source.activate', 'a git deploy is never activated on arrival: it lands as the site\'s preview; approve it with POST /api/v1/deploys/:id/activate');
     router.post('/sites/:id/deploys', guard('space.deploy.create'), (req, res) => receive(req, res));
 

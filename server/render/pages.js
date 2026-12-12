@@ -107,7 +107,17 @@ function homePage() {
             samples: [{ label: 'Upload and activate a build', lang: 'bash', code: `tar -czf site.tar.gz -C dist .
 curl -X POST "https://openvibe.space/api/v1/sites/$SITE_ID/deploys?activate=1" \\
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/gzip' \\
-  --data-binary @site.tar.gz` }],
+  --data-binary @site.tar.gz` }, { label: 'Any size, sending only what changed (openvibe-sdk)', lang: 'bash', code: `# One request may carry at most 100 MB through Cloudflare. The SDK sends the file list first, then only the
+# files Space does not have yet: small ones together, large ones in parts, several at once, resuming after a drop.
+OPENVIBE_TOKEN=$TOKEN npx -y -p https://git.openvibe.codes/api/v1/repos/openvibers/openvibe.sdk/archive/v0.207.0.tar.gz \\
+  openvibe-space deploy dist --site $SITE_ID --activate` }, { label: 'The same in pieces, by hand', lang: 'bash', code: `# 1. The list: { files: [{ path, sha256, size }] }. 201 = nothing new to send (deployed); 202 = an upload.
+curl -X POST "https://openvibe.space/api/v1/sites/$SITE_ID/deploys" -H "Authorization: Bearer $TOKEN" \\
+  -H 'Content-Type: application/json' -d @files.json            # -> { upload: { id, required, part_bytes } }
+# 2. Each required file: whole up to part_bytes, else as parts 1..n of part_bytes (any order, resend to retry)
+curl -X PUT "https://openvibe.space/api/v1/uploads/$UPLOAD/files/$SHA256" -H "Authorization: Bearer $TOKEN" --data-binary @file
+curl -X PUT "https://openvibe.space/api/v1/uploads/$UPLOAD/files/$SHA256/parts/2" -H "Authorization: Bearer $TOKEN" --data-binary @part2
+# 3. Publish (GET /api/v1/uploads/$UPLOAD says what arrived; 409 upload.incomplete names what is missing)
+curl -X POST "https://openvibe.space/api/v1/uploads/$UPLOAD/finish" -H "Authorization: Bearer $TOKEN"` }],
         }) },
         { id: 'quotas', label: 'Quotas', html: sc.limits({
             title: 'Quotas per project',

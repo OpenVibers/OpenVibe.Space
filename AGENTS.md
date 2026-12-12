@@ -9,7 +9,8 @@ header at `<name>.openvibe.website` and on verified custom domains.
 
 - **Entry:** `server/index.js` (Express); app in `server/app.js`; port/service id `space`.
 - **Hosting:** `server/artifacts/` (immutable content-addressed deploys, archive, path rules),
-  `server/http/upload.js`, `server/http/dashboard.js` (projects/sites/deploys/domains),
+  `server/http/upload.js`, `server/domain/uploads.js` (a deploy sent in pieces: the file list, then only the files
+  Space lacks, each request at most 64 MiB because Cloudflare refuses a body over 100 MB), `server/http/dashboard.js` (projects/sites/deploys/domains),
   `server/http/tenant.js` (Host-header serving), `server/registry/` (resource index/control).
 - **Spaces:** `server/spaces/` — `spaces.js`, `data.js`, `pages.js`, `render.js`, `sdk.js`
   (the `/_openvibe/sdk.js` client), `ai.js`, `agent.js`, `templates.js`, `functions-worker.js`
@@ -35,7 +36,8 @@ hosting price comparison (Host). The old forum URLs redirect to Community.
 ## Who calls it, what it calls
 
 People and their apps use the pages and the API; SDK `openvibe-sdk/space` is the client surface
-(`deploys.uploadArchive/uploadFiles/uploadSourceBuild`, `sites.*`, `domains.*`, `projects.*`).
+(`deploys.uploadArchive/uploadFiles/uploadSourceBuild`, `deploys.deployDirectory/deployFiles` and the `openvibe-space`
+CLI for deploys in pieces, `sites.*`, `domains.*`, `projects.*`).
 CI and Git ingest deploy through the same project-scoped app tokens. Space calls OpenVibe.Network
 (identity, projects, JWKS), OpenVibe.AI (`space.app.build`, `space.app.ask`), OpenVibe.Media when
 `SPACE_OBJECT_STORE=media` (`media.object.upload/read/list/delete` in the `space` namespace),

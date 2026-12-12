@@ -12,6 +12,7 @@ const { createTakedowns } = require('./domain/takedowns');
 const { createProjects } = require('./domain/projects');
 const { createSites } = require('./domain/sites');
 const { createDeploys } = require('./domain/deploys');
+const { createUploads } = require('./domain/uploads');
 const { createDomains } = require('./domain/domains');
 const { createSiteConfig } = require('./domain/site-config');
 const { createSiteSources } = require('./domain/site-sources');
@@ -61,9 +62,11 @@ function createHosting(app, { db, auth, config: suppliedConfig, now, resolver, f
     const viewers = createViewerResolver({ auth, config, log });
     const tenant = createTenantServer({ store, config, blobs, takedowns, siteConfig, access, apps: () => app.locals.ctx && app.locals.ctx.apps, log });
     const uploadGate = createUploadGate(config.uploads.maxConcurrent);
+    // Deploys sent in pieces (12-12: Cloudflare refuses a request over 100 MB): server/domain/uploads.js.
+    const uploads = createUploads({ store, config, deploys, sites, blobs, uploadGate, log });
     const worker = createWorker({ config, store, domains, blobs, outbox, log });
     const billing = createSpaceBilling({ db, config, now: store.now, ...(fetchImpl ? { fetchImpl } : {}), log });
-    const ctx = { config, store, blobs, outbox, billing, access, takedowns, projects, sites, deploys, domains, siteConfig, siteSources, gitPublish, auth, viewers, tenant, worker, uploadGate, indexnow, log, valkey: valkey || null };
+    const ctx = { config, store, blobs, outbox, billing, access, takedowns, projects, sites, deploys, uploads, domains, siteConfig, siteSources, gitPublish, auth, viewers, tenant, worker, uploadGate, indexnow, log, valkey: valkey || null };
     // Live sites in OpenVibe.Search (server/search-index.js), started by server/index.js; off without a search URL and secret.
     ctx.searchIndex = require('./search-index').createSiteSearchIndex({ db, blobs, sites, takedowns, config, fetchImpl, log });
     // Sharing (openvibe-sdk/share): the shares row next to each space, members, transfers and the one access check.

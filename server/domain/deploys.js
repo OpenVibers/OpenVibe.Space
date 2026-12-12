@@ -127,6 +127,23 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
         for (const l of lines) await q.logLine.run(deployId, l.level, String(l.message).slice(0, 2000), now);
     }
 
+    /** recordFailure, then the refusal itself (a 4xx naming the failed deploy and its log). */
+    async function refuse(viewer, ctx, { source, status, code, problems = [], notes = [], traceparent }) {
+        const r = await recordFailure(viewer, ctx, { source, code, problems, notes, traceparent });
+        throw new ApiError(status, code, problems[0] ? problems[0].message : code, { deploy_id: r.deploy.id, log: r.log.map((l) => `${l.level}: ${l.message}`) });
+    }
+
+    /** Which of a manifest's files the project does not store yet. -> { fresh: [{ sha256, size }], newBytes, used } */
+    async function plan(project, built) {
+        const fresh = new Map();
+        for (const f of built.files) if (!fresh.has(f.sha256) && !await q.hasBlob.get(project.id, f.sha256)) fresh.set(f.sha256, f.size);
+        return {
+            fresh: [...fresh].map(([sha256, size]) => ({ sha256, size })),
+            newBytes: [...fresh.values()].reduce((n, s) => n + s, 0),
+            used: Number((await q.storageUsed.get(project.id)).n),
+        };
+    }
+
     /** A refused upload becomes a failed deploy (with its log) and space.deploy.failed. */
     async function recordFailure(viewer, { site, project }, { source, code, problems = [], notes = [], traceparent }) {
         const id = newId('deploy', store.now());
@@ -153,7 +170,11 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
      * entries: [{ path, data }] already normalised by the reader. -> { deploy, log, activated }
      * Throws ApiError (with extra.deploy_id and extra.log) when the upload is refused.
      */
-    async function create(viewer, ctx, entries, { source, activate = false, preview = false, notes = [], traceparent, git = null } = {}) {
+    /**
+     * A deploy sent in pieces (uploads.js) passes its validated manifest as `built` (entries null) and `dataOf(file)`,
+     * which reads a new file's bytes when it is stored.
+     */
+    async function create(viewer, ctx, entries, { source, activate = false, preview = false, notes = [], traceparent, git = null, built: prebuilt = null, dataOf = null } = {}) {
         const { site, project, limits } = ctx;
         // A preview is never activated: it is the site's live preview (its pointer), not its active
         // deploy, and it is stored with source 'preview' so the two can never be confused. A git
@@ -168,7 +189,7 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
             throw new ApiError(status, code, problems[0] ? problems[0].message : code, { deploy_id: r.deploy.id, log: r.log.map((l) => `${l.level}: ${l.message}`) });
         };
 
-        const built = buildManifest(entries, limits);
+        const built = prebuilt || buildManifest(entries, limits);
         if (!built.ok) await fail(/^quota\.|deploy\.too_large/.test(built.code) ? 413 : 422, built.code, built.problems);
 
         // Storage quota: only bytes this project does not store yet count.
@@ -188,7 +209,7 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
         try {
             for (const f of fresh.values()) {
                 current = f.sha256;
-                await blobs.put(project.id, f.sha256, f.data);
+                await blobs.put(project.id, f.sha256, f.data != null ? f.data : await dataOf(f));
                 stored.push(f.sha256);
             }
         } catch (err) {
@@ -367,7 +388,8 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
     }
 
     return {
-        get, load, precheck, create, ingestGit, gitTarget, recordFailure, activate, rollback, remove, collectGarbage, unlinkBlobs, limitsFor,
+        get, load, precheck, create, ingestGit, gitTarget, recordFailure, refuse, plan, activate, rollback, remove, collectGarbage, unlinkBlobs, limitsFor,
+        stores: async (projectId, sha256) => Boolean(await q.hasBlob.get(projectId, sha256)),
         list: async (siteId, limit = 100) => await q.forSite.all(siteId, Math.min(Math.max(limit, 1), 200)),
         logOf: async (id) => await q.logFor.all(id),
         filesOf: async (id) => await q.files.all(id),
