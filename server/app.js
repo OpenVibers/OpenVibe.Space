@@ -153,7 +153,7 @@ async function createApp(opts = {}) {
                 // The feed's preview videos (ov-home.js watchPreview, the menu's Feed): without media-src, default-src 'self' refused them (2026-11-20).
                 mediaSrc: ["'self'", 'blob:', 'https:'],
                 // The shared navbar's notification bell hears OpenVibe.Events (notificationsRealtime).
-                connectSrc: ["'self'", 'https://openvibe.network', 'https://openvibe.chat', 'https://openvibe.events', 'https://cloudflareinsights.com'],
+                connectSrc: ["'self'", 'https://openvibe.network', 'https://openvibe.media', 'https://openvibe.chat', 'https://openvibe.events', 'https://cloudflareinsights.com'],
                 // The Network's hidden /sso/check frame: how a visitor who is signed in elsewhere gets signed in here.
                 frameSrc: ["'self'", 'https://openvibe.network', 'https://openvibe.chat'],
                 frameAncestors: ["'self'"],
