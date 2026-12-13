@@ -177,7 +177,7 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
      * A deploy sent in pieces (uploads.js) passes its validated manifest as `built` (entries null) and `dataOf(file)`,
      * which reads a new file's bytes when it is stored.
      */
-    async function create(viewer, ctx, entries, { source, activate = false, preview = false, notes = [], traceparent, git = null, built: prebuilt = null, dataOf = null } = {}) {
+    async function create(viewer, ctx, entries, { source, activate = false, preview = false, notes = [], traceparent, git = null, built: prebuilt = null, dataOf = null, id: presetId = null } = {}) {
         const { site, project, limits } = ctx;
         // A preview is never activated: it is the site's live preview (its pointer), not its active
         // deploy, and it is stored with source 'preview' so the two can never be confused. A git
@@ -247,7 +247,8 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
                 [`object store: objects left by the failed deploy, which no deploy row references (a sweep or the next deploy reclaims them): ${left.join(' ') || 'none'}`]);
         }
 
-        const id = newId('deploy', store.now());
+        // A deploy answered at once (Prefer: respond-async) already told its caller this id.
+        const id = presetId || newId('deploy', store.now());
         const now = store.now();
         const who = principalOf(viewer);
         const lines = [

@@ -159,6 +159,16 @@ function createApi(ctx) {
      * the same body, limits, gate and failure records; a git deploy also names ref and commit_sha
      * (query or form fields) and always lands as the site's preview.
      */
+    /**
+     * Deploys still being built after a 202 (12-13, PowerChat: a 97 MB deploy took 12 minutes and nginx gave up after 60 s,
+     * so the caller saw an error while the deploy went on). id → { state, who, error, at }; GET /deploys/:id answers 202
+     * "processing" (or the failure) to the caller that sent it until the deploy's row exists. In memory: a restart loses
+     * only the answer, never the deploy.
+     */
+    const pending = new Map();
+    const whoOf = (viewer) => (viewer && (viewer.subject || viewer.principal || (viewer.claims && viewer.claims.sub))) || '';
+    const wantsAsync = (req) => /\brespond-async\b/i.test(String(req.get('prefer') || ''));
+
     async function receive(req, res, { git = false } = {}) {
         if (!git && isJson(req)) return beginPieces(req, res);
         let release = null;
@@ -191,6 +201,20 @@ function createApi(ctx) {
             const preview = truthy(up.fields.preview != null ? up.fields.preview : req.query.preview);
             // A preview is never the site's active deploy; it is served only at /preview/<id>/ later.
             const activate = !preview && truthy(up.fields.activate != null ? up.fields.activate : req.query.activate);
+            if (wantsAsync(req)) {
+                // The upload is in; the rest (checking, storing, activating) can take minutes. Answer now and let the
+                // caller poll GET /api/v1/deploys/:id; the gate is released when the work ends, not here.
+                const id = require('../ids').newId('deploy', Date.now());
+                const who = whoOf(req.viewer);
+                pending.set(id, { state: 'processing', who, at: Date.now() });
+                const held = release; release = null;
+                deploys.create(req.viewer, pre, up.entries, { source: up.source, activate, preview, notes: up.notes, traceparent: tp(req), id })
+                    .then(() => { pending.delete(id); })
+                    .catch((err) => { pending.set(id, { state: 'failed', who, at: Date.now(), error: { code: err.code || 'deploy.failed', message: err.message } }); })
+                    .finally(() => { if (held) held(); for (const [k, v] of pending) if (Date.now() - v.at > 3600_000) pending.delete(k); });
+                res.set('Location', `/api/v1/deploys/${id}`).set('Preference-Applied', 'respond-async');
+                return res.status(202).json({ deploy: { id, state: 'processing' }, status_url: `/api/v1/deploys/${id}`, poll_seconds: 5 });
+            }
             const r = await deploys.create(req.viewer, pre, up.entries, { source: up.source, activate, preview, notes: up.notes, traceparent: tp(req) });
             const site = await sites.get(pre.site.id);
             res.status(201).json({ deploy: out.deploy(r.deploy, { active: site.active_deploy_id === r.deploy.id, log: r.log }), activated: Boolean(r.activated && r.activated.changed), preview: r.preview, url: siteUrl(sites.defaultHostname(site.name)) });
@@ -250,7 +274,15 @@ function createApi(ctx) {
     const noActivate = () => new ApiError(422, 'source.activate', 'a git deploy is never activated on arrival: it lands as the site\'s preview; approve it with POST /api/v1/deploys/:id/activate');
     router.post('/sites/:id/deploys', guard('space.deploy.create'), (req, res) => receive(req, res));
 
-    router.get('/deploys/:id', guard('space.deploy.create'), run(async (req) => {
+    router.get('/deploys/:id', guard('space.deploy.create'), (req, res, next) => {
+        // Still being built after a 202: its caller gets "processing" (or the failure), anyone else the usual answer.
+        const p = pending.get(req.params.id);
+        if (p && p.who && p.who === whoOf(req.viewer)) {
+            res.set('Retry-After', '5');
+            return res.status(p.state === 'failed' ? 422 : 202).json({ deploy: { id: req.params.id, state: p.state }, ...(p.error ? { error: p.error } : {}) });
+        }
+        next();
+    }, run(async (req) => {
         const { deploy, site } = await deploys.load(req.viewer, req.params.id, 'read');
         return { deploy: out.deploy(deploy, { active: site.active_deploy_id === deploy.id, files: await deploys.filesOf(deploy.id) }) };
     }));
