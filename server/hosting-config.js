@@ -136,6 +136,10 @@ function load(env = process.env) {
             maxUnpackedBytes: int(env.SPACE_MAX_UNPACKED_BYTES, 1024 * MiB),
             // Uploads read and validated at the same time, service-wide (each is held in memory).
             maxConcurrent: int(env.SPACE_MAX_CONCURRENT_UPLOADS, 4),
+            // 12-13 (PowerChat kept a 100.6 MB site "690 KB under the cap" as one tarball): a deploy sent as one request
+            // at least this large answers with a hint and a log line to send it in pieces, before Cloudflare's 100 MB
+            // limit on a request refuses it.
+            piecesHintBytes: int(env.SPACE_PIECES_HINT_BYTES, 50 * 1000 * 1000),
             // Uploads are refused while the object store's filesystem has less than this free. The
             // disk is shared with every other service on the host (Live, Media, databases), so a
             // tenant must never be able to fill it.

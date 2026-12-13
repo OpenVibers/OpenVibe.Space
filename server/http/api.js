@@ -169,6 +169,25 @@ function createApi(ctx) {
     const whoOf = (viewer) => (viewer && (viewer.subject || viewer.principal || (viewer.claims && viewer.claims.sub))) || '';
     const wantsAsync = (req) => /\brespond-async\b/i.test(String(req.get('prefer') || ''));
 
+    /**
+     * 12-13: PowerChat deployed a 100.6 MB site as one tarball three times and called it "690 KB under the host's 100 MB
+     * cap", though deploys in pieces (12-12) have no such cap. One request is what Cloudflare refuses over 100 MB, so a
+     * deploy sent as one large request is told, in its answer and its log, to send it in pieces.
+     */
+    const SDK_TARBALL = 'https://git.openvibe.codes/api/v1/repos/openvibers/openvibe.sdk/archive/v0.207.1.tar.gz';
+    function piecesHint(bytes, siteId) {
+        const at = config.uploads.piecesHintBytes;
+        if (!(at > 0) || !(bytes >= at)) return null;
+        const mb = (bytes / 1e6).toFixed(1);
+        return {
+            code: 'deploy.send_in_pieces',
+            sent_bytes: bytes,
+            message: `this deploy came as one ${mb} MB request; Cloudflare refuses any single request over 100 MB, so send it in pieces instead: there is no size limit that way, and a redeploy sends only the files that changed`,
+            command: `npx -y -p ${SDK_TARBALL} openvibe-space deploy dist --site ${siteId} --activate`,
+            docs: 'https://openvibe.space/#api',
+        };
+    }
+
     async function receive(req, res, { git = false } = {}) {
         if (!git && isJson(req)) return beginPieces(req, res);
         let release = null;
@@ -198,6 +217,8 @@ function createApi(ctx) {
                 const site = await sites.get(pre.site.id);
                 return res.status(201).json({ deploy: out.deploy(r.deploy, { active: site.active_deploy_id === r.deploy.id, log: r.log }), activated: false, preview: r.preview, url: siteUrl(sites.defaultHostname(site.name)) });
             }
+            const hint = piecesHint(up.sent_bytes, pre.site.id);
+            if (hint) up.notes.push(hint.message);
             const preview = truthy(up.fields.preview != null ? up.fields.preview : req.query.preview);
             // A preview is never the site's active deploy; it is served only at /preview/<id>/ later.
             const activate = !preview && truthy(up.fields.activate != null ? up.fields.activate : req.query.activate);
@@ -213,11 +234,11 @@ function createApi(ctx) {
                     .catch((err) => { pending.set(id, { state: 'failed', who, at: Date.now(), error: { code: err.code || 'deploy.failed', message: err.message } }); })
                     .finally(() => { if (held) held(); for (const [k, v] of pending) if (Date.now() - v.at > 3600_000) pending.delete(k); });
                 res.set('Location', `/api/v1/deploys/${id}`).set('Preference-Applied', 'respond-async');
-                return res.status(202).json({ deploy: { id, state: 'processing' }, status_url: `/api/v1/deploys/${id}`, poll_seconds: 5 });
+                return res.status(202).json({ deploy: { id, state: 'processing' }, status_url: `/api/v1/deploys/${id}`, poll_seconds: 5, ...(hint ? { hint } : {}) });
             }
             const r = await deploys.create(req.viewer, pre, up.entries, { source: up.source, activate, preview, notes: up.notes, traceparent: tp(req) });
             const site = await sites.get(pre.site.id);
-            res.status(201).json({ deploy: out.deploy(r.deploy, { active: site.active_deploy_id === r.deploy.id, log: r.log }), activated: Boolean(r.activated && r.activated.changed), preview: r.preview, url: siteUrl(sites.defaultHostname(site.name)) });
+            res.status(201).json({ deploy: out.deploy(r.deploy, { active: site.active_deploy_id === r.deploy.id, log: r.log }), activated: Boolean(r.activated && r.activated.changed), preview: r.preview, url: siteUrl(sites.defaultHostname(site.name)), ...(hint ? { hint } : {}) });
         } catch (err) {
             // Refused before the body was read (404, 429, 503): close instead of draining a large upload.
             if (!req.complete) res.set('Connection', 'close');

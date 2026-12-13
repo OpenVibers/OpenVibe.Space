@@ -13,7 +13,8 @@
  *       git deploys (POST /sites/:id/source/deploys) also: ref=<branch>, commit_sha=<full commit id>
  *
  * Query parameters activate=1 and root=… work for both forms.
- * -> { source: 'archive'|'files', entries: [{ path, data }], fields, notes: [] }
+ * -> { source: 'archive'|'files', entries: [{ path, data }], fields, notes: [], sent_bytes }
+ *    sent_bytes: what the one request carried (the archive, or every file part), for the hint to send it in pieces
  */
 const Busboy = require('busboy');
 const { readArchive, normaliseName, selectRoot, stripSharedTop, ArchiveError } = require('../artifacts/archive');
@@ -126,6 +127,7 @@ async function readUpload(req, { maxUploadBytes, maxUnpackedBytes = Infinity, li
     let source;
     let fields = {};
     let entries;
+    let sent = 0;
     let rawArchive = null;
     if (type === 'multipart/form-data') {
         const r = await readMultipart(req, { maxUploadBytes, limits });
@@ -133,6 +135,7 @@ async function readUpload(req, { maxUploadBytes, maxUnpackedBytes = Infinity, li
         if (r.failure) { r.failure.fields = fields; throw r.failure; }
         if (r.archive) { rawArchive = r.archive; } else {
             source = 'files';
+            sent = r.files.reduce((n, f) => n + f.data.length, 0);
             entries = r.files.map((f) => ({ path: normaliseName(f.path), data: f.data }));
             notes.push(`received ${entries.length} files as multipart form data`);
             if ((fields.strip || req.query.strip) === 'folder') {
@@ -150,6 +153,7 @@ async function readUpload(req, { maxUploadBytes, maxUnpackedBytes = Infinity, li
 
     if (rawArchive) {
         source = 'archive';
+        sent = rawArchive.length;
         let r;
         try { r = await readArchive(rawArchive, { ...limits, maxTotalBytes: Math.min(limits.maxTotalBytes, maxUnpackedBytes) }); } catch (err) {
             if (err instanceof ArchiveError) { const e = new UploadError(err.status, err.code, err.message); e.fields = fields; e.source = 'archive'; throw e; }
@@ -170,7 +174,7 @@ async function readUpload(req, { maxUploadBytes, maxUnpackedBytes = Infinity, li
         entries = s.entries;
         notes.push(`deploying from "${clean}/": ${entries.length} files kept, ${s.dropped} outside it ignored`);
     }
-    return { source, entries, fields, notes };
+    return { source, entries, fields, notes, sent_bytes: sent };
 }
 
 /**
