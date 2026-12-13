@@ -174,7 +174,10 @@ function createHosting(app, { db, auth, config: suppliedConfig, now, resolver, f
         app.use('/api/v1', rateLimit({ windowMs: 60_000, max: 240, standardHeaders: true, legacyHeaders: false, skip: (req) => !/^\/people\/[^/]+\/sites$/.test(req.path) }),
             require('./http/people-sites').createPeopleSites({ db, sites: ctx.sites, takedowns: ctx.takedowns, config }));
         app.use('/api/v1', rateLimit({ windowMs: 60_000, max: 240, standardHeaders: true, legacyHeaders: false }), createApi(ctx));
-        app.use('/preview', rateLimit({ windowMs: 60_000, max: 300, standardHeaders: true, legacyHeaders: false }), viewers.middleware('dashboard'), (req, res, next) => Promise.resolve(tenant.preview(req, res)).catch(next));
+        // 12-13 (PowerChat: "openvibe.space/preview/<id>/ answers 404 to the service token, so a script cannot look at a
+        // preview before activating it"): a Bearer is read the API's way, and a service token needs space.deploy.create.
+        const previewViewer = (req, res, next) => viewers.middleware(/^Bearer\s/i.test(String(req.get('authorization') || '')) ? 'api' : 'dashboard')(req, res, next);
+        app.use('/preview', rateLimit({ windowMs: 60_000, max: 300, standardHeaders: true, legacyHeaders: false }), previewViewer, require('./auth/viewer').guard('space.deploy.create'), (req, res, next) => Promise.resolve(tenant.preview(req, res)).catch(next));
         {
             const spacesPages = require('./spaces/pages').createSpacesPages(ctx);
             const spacesLimit = rateLimit({ windowMs: 60_000, max: 300, standardHeaders: true, legacyHeaders: false });
