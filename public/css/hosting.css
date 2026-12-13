@@ -197,3 +197,26 @@
   .hd-table--dns td:nth-child(5) { display: block; }
   .hd-domain { padding: 12px; }
 }
+
+/* 12-13 (Codex's note #671: at 390 px the deploy history was a 468 px table in a 332 px box, Activate and Delete off to
+   the right with no cue): on a phone each deploy is a small card: the deploy and its state, then files, size and when on
+   one line, then its actions, all in view. */
+@media (max-width: 560px) {
+  .hd-table-wrap--deploys { overflow-x: visible; margin: 0; }
+  .hd-table--deploys, .hd-table--deploys tbody { display: block; }
+  .hd-table--deploys thead { display: none; }
+  .hd-table--deploys tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px 12px; border-bottom: 1px solid var(--hd-line); }
+  .hd-table--deploys tr.hd-active { background: color-mix(in srgb, var(--hd-accent) 8%, transparent); box-shadow: inset 3px 0 0 var(--hd-accent); }
+  .hd-table--deploys td { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none !important; box-shadow: none !important; min-width: 0; }
+  .hd-table--deploys td:first-child { flex: 1 1 auto; }
+  .hd-table--deploys td.hd-num, .hd-table--deploys td.hd-when { font-size: 13px; color: var(--hd-dim); gap: 0; }
+  .hd-table--deploys td[data-hd-unit="files"]::after { content: '\00a0files'; }
+  .hd-table--deploys td.hd-num:not([data-hd-unit])::before, .hd-table--deploys td.hd-when::before { content: '·'; margin: 0 6px 0 0; }
+  .hd-table--deploys td.hd-when { display: inline-flex; }
+  /* Line one: the deploy and its state; a break; line two: files · size · when; then the actions. */
+  .hd-table--deploys td:first-child { order: 0; } .hd-table--deploys td:nth-child(2) { order: 1; }
+  .hd-table--deploys tr::after { content: ''; flex-basis: 100%; height: 0; order: 2; }
+  .hd-table--deploys td.hd-num, .hd-table--deploys td.hd-when { order: 3; }
+  .hd-table--deploys td.hd-actions { order: 4; flex: 1 0 100%; justify-content: flex-start; gap: 12px; }
+  .hd-table--deploys td.hd-actions:empty { display: none; }
+}
