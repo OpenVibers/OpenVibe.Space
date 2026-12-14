@@ -12,6 +12,10 @@
   --hd-ok: var(--success, #22c55e);
   --hd-warn: var(--warning, #f59e0b);
   --hd-bad: var(--danger, #ef4444);
+  /* Words take the theme's inks (12-13, UI note #961, Bright: the dashboard's badges were fill colours as text). */
+  --hd-ok-text: var(--success-text, var(--hd-ok));
+  --hd-warn-text: var(--warning-text, var(--hd-warn));
+  --hd-bad-text: var(--danger-text, var(--hd-bad));
   max-width: 1120px;
   margin: 0 auto;
   padding: 32px 24px 80px;
@@ -38,10 +42,13 @@
 
 /* Badges */
 .hd-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; border: 1px solid var(--hd-line-strong); color: var(--hd-dim); background: transparent; }
-.hd-badge--ok { color: var(--hd-ok); border-color: color-mix(in srgb, var(--hd-ok) 45%, transparent); background: color-mix(in srgb, var(--hd-ok) 12%, transparent); }
-.hd-badge--warn { color: var(--hd-warn); border-color: color-mix(in srgb, var(--hd-warn) 45%, transparent); background: color-mix(in srgb, var(--hd-warn) 12%, transparent); }
-.hd-badge--bad { color: var(--hd-bad); border-color: color-mix(in srgb, var(--hd-bad) 45%, transparent); background: color-mix(in srgb, var(--hd-bad) 12%, transparent); }
-.hd-badge--accent { color: color-mix(in srgb, var(--accent-light, #60a5fa) 65%, #fff); border-color: color-mix(in srgb, var(--hd-accent) 50%, transparent); background: color-mix(in srgb, var(--hd-accent) 14%, transparent); }
+.hd-badge--ok { color: var(--hd-ok-text); border-color: color-mix(in srgb, var(--hd-ok) 45%, transparent); background: color-mix(in srgb, var(--hd-ok) 8%, transparent); }
+.hd-badge--warn { color: var(--hd-warn-text); border-color: color-mix(in srgb, var(--hd-warn) 45%, transparent); background: color-mix(in srgb, var(--hd-warn) 8%, transparent); }
+.hd-badge--bad { color: var(--hd-bad-text); border-color: color-mix(in srgb, var(--hd-bad) 45%, transparent); background: color-mix(in srgb, var(--hd-bad) 8%, transparent); }
+.hd-badge--accent { color: color-mix(in srgb, var(--accent-light, #60a5fa) 65%, #fff); border-color: color-mix(in srgb, var(--hd-accent) 50%, transparent); background: color-mix(in srgb, var(--hd-accent) 8%, transparent); }
+/* On a light theme the accent badge was the accent mixed 65 % with white: "production" at 2.71:1 in Bright (UI note #961).
+   There it reads the theme's accent for words. */
+html[data-theme-mode=light] .hd-badge--accent { color: var(--accent-text, var(--accent-strong, var(--accent, #2563eb))); }
 
 /* Cards */
 .hd-card { min-width: 0; margin: 0 0 20px; padding: 20px 22px; border: 1px solid var(--hd-line); border-radius: 16px; background: var(--hd-card); }
@@ -50,7 +57,7 @@
 .hd-card__head p { margin: 4px 0 0; max-width: 720px; }
 .hd-card__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .hd-card--danger { border-color: color-mix(in srgb, var(--hd-bad) 40%, var(--hd-line)); }
-.hd-card--danger h2 { color: var(--hd-bad); }
+.hd-card--danger h2 { color: var(--hd-bad-text); }
 .hd-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
 
 /* Buttons */
@@ -58,13 +65,13 @@
 .hd-btn:hover, .hd-btn:focus-visible { border-color: var(--hd-accent); background: var(--bg-hover, #1c2a44); outline: 0; }
 .hd-btn--primary { background: var(--accent-strong, #2563eb); border-color: var(--accent-strong, #2563eb); color: var(--on-accent-strong, #fff); }
 .hd-btn--primary:hover, .hd-btn--primary:focus-visible { background: var(--accent-dark, #1d4ed8); border-color: var(--accent-light, #60a5fa); }
-.hd-btn--danger { background: transparent; border-color: color-mix(in srgb, var(--hd-bad) 60%, transparent); color: var(--hd-bad); }
+.hd-btn--danger { background: transparent; border-color: color-mix(in srgb, var(--hd-bad) 60%, transparent); color: var(--hd-bad-text); }
 .hd-btn--danger:hover, .hd-btn--danger:focus-visible { background: color-mix(in srgb, var(--hd-bad) 14%, transparent); border-color: var(--hd-bad); }
 .hd-btn--small { min-height: 32px; padding: 5px 12px; font-size: 13px; }
 .hd-link { padding: 4px 6px; border: 0; background: none; color: var(--hd-dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.hd-link--danger { color: var(--hd-bad); }
+.hd-link--danger { color: var(--hd-bad-text); }
 .hd-link:hover, .hd-link:focus-visible { color: var(--hd-text); outline: 0; }
-.hd-link--danger:hover, .hd-link--danger:focus-visible { color: var(--hd-bad); text-decoration-thickness: 2px; }
+.hd-link--danger:hover, .hd-link--danger:focus-visible { color: var(--hd-bad-text); text-decoration-thickness: 2px; }
 
 /* Forms */
 .hd-form { display: grid; gap: 14px; margin: 0; }
