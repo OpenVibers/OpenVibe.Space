@@ -78,12 +78,12 @@ const { boot, check, done } = require('./helpers/app');
         assert.doesNotMatch(r.text, /\/s\/feed\.xml/, 'no forum feed is advertised');
     });
 
-    await check('the sitemap holds the home page and the spaces gallery (no published space yet)', async () => {
+    await check('the sitemap holds the home page, the spaces gallery and the update log (no published space yet)', async () => {
         const r = await t.get('/sitemap.xml');
         assert.strictEqual(r.status, 200);
         const locs = [...r.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-        assert.deepStrictEqual(locs, ['https://openvibe.space/', 'https://openvibe.space/spaces']);
-        assert.strictEqual(assertSitemapLastmods(r.text).length, 2);
+        assert.deepStrictEqual(locs, ['https://openvibe.space/', 'https://openvibe.space/spaces', 'https://openvibe.space/updates']);
+        assert.strictEqual(assertSitemapLastmods(r.text).length, 3);
     });
 
     await check('health and readiness answer, and readiness names the store', async () => {

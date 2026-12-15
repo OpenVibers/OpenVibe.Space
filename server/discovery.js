@@ -48,11 +48,13 @@ async function llmsFullSections() {
 }
 
 // ── sitemap.xml rows ─────────────────────────────────────────
-/** The home page, the spaces gallery and every published public space's page. */
+/** The home page, the spaces gallery, the update log and every published public space's page. */
 async function sitemapRows(releaseLastmod, db = null) {
     const rows = [
         { loc: abs('/'), lastmod: releaseLastmod, changefreq: 'weekly', priority: '1.0' },
         { loc: abs('/spaces'), lastmod: releaseLastmod, changefreq: 'daily', priority: '0.9' },
+        // 12-15 (the owner: "anything not offered to search engines is offered"): the update log is indexed and was in no sitemap.
+        { loc: abs('/updates'), lastmod: releaseLastmod, changefreq: 'daily', priority: '0.4' },
     ];
     let spaces = [];
     try {
