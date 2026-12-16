@@ -55,6 +55,8 @@ const { boot, check, done } = require('./helpers/app');
 
     await check('/updates is this site\'s own update log, and the footer links it', async () => {
         const r = await t.get('/updates');
+        // In the site's column with its gutters (UI note #1328: it started at the screen's edge).
+        assert.ok(r.text.includes('<div class="sp-updates">'), 'the log sits in the padded column');
         assert.strictEqual(r.status, 200);
         assert.ok(r.text.includes('What shipped on OpenVibe.Space'));
         assert.ok(r.text.includes('data-ov-shipped') && r.text.includes('data-service="space"'), 'the shared log, for space');

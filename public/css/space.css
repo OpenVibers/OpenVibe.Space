@@ -11,6 +11,15 @@ body {
   padding: 0;
 }
 
+/* The update log (/updates) in the site's column: the page itself has no gutters (UI note #1328). */
+.sp-updates {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding-block: 24px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
 /* Error pages: one centred column in the same type as the showcase hero. */
 .error {
   max-width: 1080px;
