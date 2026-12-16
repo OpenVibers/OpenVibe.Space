@@ -271,6 +271,10 @@ function createTenantServer({ store, config, blobs, takedowns = null, siteConfig
         return { list: [p, `${p}.html`], dirIndex: `${p}/index.html`, dir: false, path: p };
     }
 
+    const mediaBusy = (res, err) => plain(res, 503, 'OpenVibe.Media is busy. Try again in a moment.', {
+        'Retry-After': String(err && err.retryAfter ? err.retryAfter : 5),
+    });
+
     async function send(req, res, site, row, { status = 200, cache, deployId = site.active_deploy_id }) {
         const etag = `"${row.sha256}"`;
         res.setHeader('ETag', etag);
@@ -308,7 +312,11 @@ function createTenantServer({ store, config, blobs, takedowns = null, siteConfig
             file = await blobs.ensure(row.project_id, row.sha256);
         } catch (err) {
             log.error('[Space] object missing or unreadable:', row.project_id, row.sha256, err.code || err.message);
-            if (!res.headersSent) { res.removeHeader('Content-Range'); return plain(res, 500, 'This file could not be read. Try again later.'); }
+            if (!res.headersSent) {
+                res.removeHeader('Content-Range');
+                if (err && err.busy) return mediaBusy(res, err);
+                return plain(res, 500, 'This file could not be read. Try again later.');
+            }
             return res.destroy();
         }
         res.setHeader('Content-Length', length);
@@ -347,6 +355,7 @@ function createTenantServer({ store, config, blobs, takedowns = null, siteConfig
         let code;
         try { code = await fs.promises.readFile(await blobs.ensure(row.project_id, row.sha256), 'utf8'); } catch (err) {
             log.error('[Space] function unreadable:', row.project_id, row.sha256, err.code || err.message);
+            if (err && err.busy) return mediaBusy(res, err);
             return plain(res, 500, 'This function could not be read. Try again later.');
         }
         let body = null;

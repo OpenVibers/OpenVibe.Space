@@ -34,7 +34,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 function startMedia({ app = 'space' } = {}) {
     const objects = new Map();
     const calls = [];
-    const media = { objects, calls, app, failUpload: false, failUploadAfter: null, delayContentMs: 0, failDelete: false, tamper: new Set() };
+    const media = { objects, calls, app, failUpload: false, failUploadAfter: null, delayContentMs: 0, failDelete: false, tamper: new Set(), busySignedUrls: 0, failSignedUrls: false };
     let acceptedInits = 0;
     const basePath = `/api/v2/${encodeURIComponent(app)}/objects`;
     const base = () => `http://127.0.0.1:${server.address().port}`;
@@ -113,8 +113,19 @@ function startMedia({ app = 'space' } = {}) {
                 return json(res, 200, publicShape(obj));
             }
             if (sub === 'download' && req.method === 'GET') {
+                if (media.busySignedUrls > 0) {
+                    media.busySignedUrls--;
+                    res.setHeader('Retry-After', '0');
+                    return json(res, 429, { type: 'https://openvibe.network/problems/rate_limited', title: 'Too Many Requests', status: 429, code: 'rate_limited', detail: 'slow down', retry_after_seconds: 7 });
+                }
+                if (media.failSignedUrls) {
+                    res.setHeader('Retry-After', '5');
+                    return json(res, 503, { type: 'https://openvibe.network/problems/unavailable', title: 'Unavailable', status: 503, code: 'media.unavailable', detail: 'Media is restarting', retry_after_seconds: 5 });
+                }
                 if (obj.lifecycle_status !== 'ready') return json(res, 409, { code: 'media.object.not_ready' });
-                return json(res, 200, { url: `${base()}${basePath}/${obj.id}/content?token=signed`, expires_at: new Date(Date.now() + 300e3).toISOString(), public: false });
+                const asked = Number(new URL(req.url, 'http://x').searchParams.get('ttl'));
+                const ttlMs = (Number.isFinite(asked) && asked > 0 ? Math.min(3600, Math.max(30, asked)) : 300) * 1000;
+                return json(res, 200, { url: `${base()}${basePath}/${obj.id}/content?token=signed`, expires_at: new Date(Date.now() + ttlMs).toISOString(), public: false });
             }
             if (sub === '' && req.method === 'GET') return json(res, 200, publicShape(obj));
             if (sub === '' && req.method === 'DELETE') {
@@ -134,6 +145,7 @@ function startMedia({ app = 'space' } = {}) {
             media.acceptedInits = () => acceptedInits;
             media.countLists = () => calls.filter((c) => c.method === 'GET' && new URL(c.url, 'http://x').pathname === basePath).length;
             media.countDownloads = () => calls.filter((c) => c.method === 'GET' && new URL(c.url, 'http://x').pathname.endsWith('/content')).length;
+            media.signedUrlCalls = () => calls.filter((c) => c.method === 'GET' && new URL(c.url, 'http://x').pathname.endsWith('/download')).length;
             media.seed = (projectId, bytes) => {
                 const b = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
                 const h = sha256(b);
