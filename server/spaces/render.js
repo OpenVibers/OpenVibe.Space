@@ -54,23 +54,25 @@ function templateCards(templates, { viewer, csrf, compact = false }) {
 }
 
 function galleryPage({ viewer, spaces, templates, q, sort, csrf }) {
+    const makeHref = viewer ? '/spaces/new' : signInHref('/spaces/new');
+    const makeLabel = viewer ? 'Make a space' : 'Sign in to make a space';
     const hero = sc.hero({ pageHead: { icon: 'home' },
         title: 'Make a space.',
         accent: 'An app on your OpenVibe account.',
         lede: 'Describe it and OpenVibe AI builds it, or start from a template and change anything in the editor. Spaces sign visitors in with OpenVibe, keep shared lists and private data, talk to OpenVibe AI and run their own server code.',
         actions: [
-            { label: 'Make a space', href: viewer ? '/spaces/new' : signInHref('/spaces/new'), primary: true, icon: 'ov:ai' },
+            { label: makeLabel, href: makeHref, primary: true, icon: 'ov:ai' },
             ...(viewer ? [{ label: 'Your spaces', href: '/spaces/mine', icon: 'ov:space' }] : []),
         ],
     });
     const list = spaces.length ? `<div class="sp-grid">${spaces.map((s) => card(s)).join('')}</div>`
-        : kit.empty({ icon: 'grid', text: q ? `No published space matches “${q}”.` : 'Published spaces appear here. Start one from a template below and run it in the editor right away.', action: q ? { href: '/spaces', label: 'Clear search', icon: 'search' } : { href: viewer ? '/spaces/new' : signInHref('/spaces/new'), label: 'Make a space', icon: 'plus' } });
+        : kit.empty({ icon: 'grid', text: q ? `No published space matches “${q}”.` : 'Published spaces appear here. Start one from a template below and run it in the editor right away.', action: q ? { href: '/spaces', label: 'Clear search', icon: 'search' } : { href: makeHref, label: makeLabel, icon: 'plus' } });
     const body = `${hero}
 <section class="sp-section" aria-labelledby="sp-gallery">
   <div class="sp-head">
     <h2 id="sp-gallery" class="ovk-titled">${sectionIcon('members')}Spaces people made</h2>
     <form class="sp-search" method="get" action="/spaces" role="search">
-      <input name="q" value="${esc(q || '')}" placeholder="Search spaces" aria-label="Search spaces" maxlength="80">
+      <input name="q" value="${esc(q || '')}" placeholder="Search spaces" aria-label="Search spaces" maxlength="80" data-ov-trending="off">
       <select name="sort" aria-label="Sort"><option value="new"${sort !== 'popular' ? ' selected' : ''}>Newest</option><option value="popular"${sort === 'popular' ? ' selected' : ''}>Most forked</option></select>
       <button class="sp-btn sp-btn-quiet">Search</button>
     </form>
