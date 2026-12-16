@@ -92,7 +92,7 @@ function createDashboard(ctx) {
         const role = await access.authorize(project, req.viewer, 'read');
         page(req, res, 200, project.name, pages.project({
             project, role, sites: await sites.listForProject(project.id), quota: await projects.quotaOf(project), usage: await projects.usageOf(project),
-            members: await projects.members(project), csrf: csrfToken(config, req.viewer), siteUrl,
+            members: await projects.members(project), csrf: csrfToken(config, req.viewer), siteUrl, viewer: req.viewer,
         }), takedownNotice(await ctx.takedowns.ofProject(project.id)) || notice(req));
     }));
 

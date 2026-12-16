@@ -64,22 +64,29 @@ ${meter('Custom domains', usage.customDomains, quota.customDomains)}
 <dl class="hd-facts"><div><dt>Files per deploy</dt><dd>${esc(Number(quota.maxFiles).toLocaleString('en-US'))}</dd></div><div><dt>Largest file</dt><dd>${bytes(quota.maxFileBytes)}</dd></div></dl>`;
 }
 
-function project({ project: p, role, sites, quota, usage, members, csrf, siteUrl }) {
+function project({ project: p, role, sites, quota, usage, members, csrf, siteUrl, viewer = null }) {
+    // A member by name where we know it (12-16, UI note #1467: Members printed a raw principal ID): you are "You", with
+    // your name; an app says it is one; anyone else keeps the ID, which is what the add form takes.
+    const me = viewer && viewer.kind === 'user' ? viewer.subject : null;
+    const myName = viewer && viewer.user ? (viewer.user.display_name || viewer.user.username || '') : '';
+    const who = (m) => (me && m.principal === me ? `<b>You</b>${myName ? ` <span class="hd-muted">${esc(myName)}</span>` : ''}`
+        : /^app:/.test(m.principal) ? `App <code>${esc(m.principal.slice(4))}</code>` : `<code>${esc(m.principal)}</code>`);
     const canMaintain = role === 'owner' || role === 'maintainer' || role === 'staff';
     const siteRows = sites.map((s) => `<li class="hd-row">
 <span class="hd-row__main"><a class="hd-row__title" href="/sites/${esc(s.id)}">${esc(s.name)}</a><a class="hd-url" href="${esc(siteUrl(s))}" rel="noopener">${esc(siteUrl(s).replace(/^https?:\/\//, ''))} ${icon('open')}</a></span>
 <span class="hd-row__side">${s.active_deploy_id ? `${badge('live', 'ok')} <code>${short(s.active_deploy_id)}</code>` : badge('nothing published')}</span></li>`).join('');
-    const memberRows = members.map((m) => `<tr><td><code>${esc(m.principal)}</code></td><td>${badge(m.role, m.role === 'owner' ? 'accent' : 'neutral')}</td><td class="hd-actions">${role === 'owner' && m.principal !== p.owner_subject
+    const memberRows = members.map((m) => `<tr><td>${who(m)}</td><td>${badge(m.role, m.role === 'owner' ? 'accent' : 'neutral')}</td><td class="hd-actions">${role === 'owner' && m.principal !== p.owner_subject
         ? form(`/projects/${p.id}/members/remove`, csrf, `<input type="hidden" name="principal" value="${esc(m.principal)}"><button type="submit" class="hd-link hd-link--danger">Remove</button>`, { cls: 'hd-inline' }) : ''}</td></tr>`).join('');
     return `<div class="hd-head">${crumbs([['/dashboard', 'Projects']])}
 ${kit.pageHead({ title: `${p.name}`, icon: 'server', back: { href: '/', label: 'Home' } })}
-<p class="hd-chips">${badge(p.environment, p.environment === 'sandbox' ? 'warn' : 'accent')} ${badge(`your role: ${role}`)} <code>${esc(p.id)}</code>${p.network_project_id ? ` <span class="hd-muted">Network project <code>${esc(p.network_project_id)}</code></span>` : ''}</p></div>
+<p class="hd-chips">${badge(p.environment, p.environment === 'sandbox' ? 'warn' : 'accent')} ${badge(`your role: ${role}`)}</p>
+<details class="hd-ids"><summary>IDs</summary><p>Project <code id="hd-project-id">${esc(p.id)}</code> <button type="button" class="hd-link" data-ovk-copy="#hd-project-id">Copy</button>${p.network_project_id ? `<br>Network project <code>${esc(p.network_project_id)}</code>` : ''}</p></details></div>
 <div class="hd-split">
 <div class="hd-split__main">
 ${card('Sites', `${sites.length ? `<ul class="hd-rows">${siteRows}</ul>` : `<div class="hd-empty hd-empty--small">${icon('globe')}<p>No sites yet.</p></div>`}
 ${canMaintain ? form(`/projects/${p.id}/sites`, csrf, `<label class="hd-field">New site name <input name="name" required pattern="[a-z0-9-]{3,40}" maxlength="40" placeholder="my-site"></label><button type="submit" class="hd-btn hd-btn--primary">${icon('plus')} Create site</button>`, { cls: 'hd-form hd-form--row' }) : ''}`, { sub: 'Each site is served at its own address under openvibe.website.' })}
-${card('Members', `<div class="hd-table-wrap" data-ovk-scroll><table class="hd-table"><thead><tr><th>Principal</th><th>Role</th><th></th></tr></thead><tbody>${memberRows}</tbody></table></div>
-${role === 'owner' ? form(`/projects/${p.id}/members`, csrf, `<label class="hd-field">Principal <input name="principal" required placeholder="usr_… or app:app_…"></label>
+${card('Members', `<div class="hd-table-wrap" data-ovk-scroll><table class="hd-table"><thead><tr><th>Member</th><th>Role</th><th></th></tr></thead><tbody>${memberRows}</tbody></table></div>
+${role === 'owner' ? form(`/projects/${p.id}/members`, csrf, `<label class="hd-field">Member ID <input name="principal" required placeholder="usr_… or app:app_…"></label>
 <label class="hd-field">Role <select name="role"><option value="deployer">deployer</option><option value="maintainer">maintainer</option></select></label><button type="submit" class="hd-btn">Add or change</button>`, { cls: 'hd-form hd-form--row' }) : ''}`, { sub: 'Deployers upload and activate; maintainers also manage sites, domains and configuration.' })}
 </div>
 <aside class="hd-split__side">
