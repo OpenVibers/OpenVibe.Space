@@ -93,7 +93,7 @@ function homePage() {
             items: [
                 { icon: 'ov:space', title: 'Immutable deploys', text: 'Every deploy is content-addressed and kept: files are stored once by their hash, and a deploy never changes after upload.' },
                 { icon: 'ov:history', title: 'Previews and rollback', text: 'A private preview for the project\'s members, one-step activation, and a rollback to the deploy that was live before.' },
-                { icon: 'ov:git', title: 'Git deploys', text: 'Point a site at a public repository and branch; each ingest lands as a preview for someone to approve.' },
+                { icon: 'ov:git', title: 'Git deploys', text: 'Point a site at a public repository and branch; each repository update creates a preview, and the project owner or a member with deploy permission decides whether to publish it.' },
                 { icon: 'ov:website', title: 'Your own address', text: 'Sites serve under openvibe.website. A custom domain is served once its TXT record proves it is yours.' },
                 { icon: 'ov:theme', title: 'Headers and redirects', text: 'Per-site response headers, redirects and a single-page-app fallback. Platform security headers always win.' },
                 { icon: 'ov:community', title: 'Members and roles', text: 'Owners, maintainers and deployers per project; an app can deploy too, with a grant and a role, never as the owner.' },
