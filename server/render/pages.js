@@ -190,7 +190,9 @@ function errorPage({ status = 500, title = 'Something went wrong', message = '',
  */
 function updatesPage({ config, viewer = null } = {}) {
     const frame = require('openvibe-shared/frame');
-    const body = frame.updatesBody({ service: 'space', siteName: 'OpenVibe.Space' })
+    // In this site's column, with its gutters (12-16, UI note #1328: the page has none of its own, since the showcase
+    // sections bring theirs, so the log started at the screen's edge).
+    const body = `<div class="sp-updates">${frame.updatesBody({ service: 'space', siteName: 'OpenVibe.Space' })}</div>`
         + `<script src="${require('openvibe-shared/serve').url('shipped.js')}" defer></script>`;
     return renderPage({
         title: 'What shipped on OpenVibe.Space',
