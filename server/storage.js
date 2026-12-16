@@ -50,11 +50,30 @@ const MEDIA_FETCH_TIMEOUT_MS = 30 * 1000;
 
 const sha256Of = (data) => crypto.createHash('sha256').update(data).digest('hex');
 
+function retryAfterOf(err) {
+    const sources = [err, err && err.cause];
+    for (const src of sources) {
+        if (!src) continue;
+        for (const value of [src.retryAfter, src.retry_after_seconds, src.problem && src.problem.retry_after_seconds, src.problem && src.problem.retryAfter]) {
+            const n = Number(value);
+            if (Number.isFinite(n) && n > 0) return Math.min(60, Math.max(1, Math.ceil(n)));
+        }
+    }
+    return null;
+}
+
 /** A put/ensure/delete failure against Media, with a stable code. Never carries a secret. */
 function mediaFailure(action, err) {
     const e = new Error(err && err.message ? `${action}: ${err.message}` : action);
     e.code = 'storage.media';
     if (err) e.cause = err;
+    const status = Number(err && (err.status || (err.problem && err.problem.status))) || 0;
+    e.status = status;
+    if (err && (status === 0 || status === 429 || status >= 500)) {
+        e.busy = true;
+        const retry = retryAfterOf(err);
+        if (retry) e.retryAfter = retry;
+    }
     return e;
 }
 
@@ -195,6 +214,41 @@ function createMediaStore(local, media, { isReferenced } = {}) {
     // instead of racing it into a duplicate object, and a burst of cache misses for one blob shares
     // a single download. Keys are prefixed so a put and an ensure never block each other.
     const inflight = new Map();
+    // Media's signed URL for a private object is good until its expires_at, so keep it until a minute
+    // before that (asked with ttl=3600) and share concurrent lookups for one object (12-16, Task E:
+    // asking for a new signed URL on every picture spent Media's 120-reads-a-minute allowance).
+    const SIGNED_TTL_S = 3600;
+    const URLS_KEPT_MAX = 20000;
+    const urlsKept = new Map(); // object id -> { url, until }
+    const urlsAsked = new Map(); // object id -> the call in flight
+
+    async function askSignedUrl(id) {
+        return await objects.signedUrl(id, { ttl: SIGNED_TTL_S });
+    }
+
+    function keepUrl(id, out) {
+        if (!out || !out.url) return;
+        const exp = out.expires_at ? Date.parse(out.expires_at) : NaN;
+        const until = Number.isFinite(exp) ? exp - 60_000 : Date.now() + 10 * 60_000;
+        if (until <= Date.now()) return;
+        if (urlsKept.size >= URLS_KEPT_MAX) urlsKept.delete(urlsKept.keys().next().value);
+        urlsKept.set(id, { url: out.url, until });
+    }
+
+    async function signedUrlFor(id) {
+        const key = String(id);
+        const kept = urlsKept.get(key);
+        if (kept && kept.until > Date.now()) return { url: kept.url };
+        if (kept) urlsKept.delete(key);
+        let asking = urlsAsked.get(key);
+        if (!asking) {
+            asking = askSignedUrl(key)
+                .then((out) => { keepUrl(key, out); return out; })
+                .finally(() => urlsAsked.delete(key));
+            urlsAsked.set(key, asking);
+        }
+        return await asking;
+    }
 
     const isOurs = (o, projectId, sha256) => Boolean(o)
         && o.content_hash === sha256
@@ -234,7 +288,13 @@ function createMediaStore(local, media, { isReferenced } = {}) {
         const hash = crypto.createHash('sha256');
         try {
             const res = await fetchBytes(url, { signal: AbortSignal.timeout(fetchTimeoutMs) });
-            if (!res.ok) throw new Error(`download answered ${res.status}`);
+            if (!res.ok) {
+                const e = new Error(`download answered ${res.status}`);
+                e.status = res.status;
+                const asked = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
+                if (Number.isFinite(asked) && asked > 0) e.retryAfter = asked;
+                throw e;
+            }
             fs.mkdirSync(path.dirname(dest), { recursive: true });
             if (res.body) {
                 const meter = new Transform({ transform(chunk, _enc, cb) { hash.update(chunk); cb(null, chunk); } });
@@ -316,7 +376,7 @@ function createMediaStore(local, media, { isReferenced } = {}) {
         if (!id) throw mediaFailure(`object ${sha256} is not in Media`, null);
         let url;
         try {
-            ({ url } = await objects.signedUrl(id, { ttl: 300 }));
+            ({ url } = await signedUrlFor(id));
         } catch (err) {
             throw mediaFailure(`could not fetch object ${sha256} from Media`, err);
         }
@@ -380,7 +440,7 @@ function createMediaStore(local, media, { isReferenced } = {}) {
         if (isReferenced && await isReferenced(projectId, sha256)) return false;
         if (ids.length) {
             try {
-                for (const id of ids) await objects.delete(id);
+                for (const id of ids) { await objects.delete(id); urlsKept.delete(String(id)); }
             } catch (err) {
                 throw mediaFailure(`Media could not delete object ${sha256}`, err);
             }
@@ -398,6 +458,7 @@ function createMediaStore(local, media, { isReferenced } = {}) {
                 if (o && o.metadata && o.metadata.project_id === projectId) {
                     try {
                         await objects.delete(o.id);
+                        urlsKept.delete(String(o.id));
                         if (o.content_hash) known.delete(keyOf(projectId, o.content_hash));
                     } catch (err) { failure = failure || err; }
                 }
