@@ -278,7 +278,7 @@ async function createApp(opts = {}) {
             return {
                 title: s.name,
                 link: `${config.baseUrl}/spaces/${encodeURIComponent(s.slug)}`,
-                guid: format === 'rss' ? `urn:openvibe.space:${s.id}` : `tag:openvibe.space,2026:space/${s.id}`,
+                guid: `urn:openvibe.space:${s.id}`,
                 description,
                 published,
                 updated: published,
