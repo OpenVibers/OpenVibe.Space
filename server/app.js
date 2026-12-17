@@ -9,7 +9,7 @@
  *
  *   GET /                        the home page: static hosting status and where the forum went
  *   GET /auth/login|callback|fedcm|logout|me|refresh   sign-in (OpenVibe.Network OAuth2 client)
- *   GET /robots.txt, /llms.txt, /llms-full.txt, /sitemap.xml   crawler endpoints (the sitemap is / alone)
+ *   GET /robots.txt, /llms.txt, /llms-full.txt, /sitemap.xml, /feed.xml, /feed.atom   crawler endpoints
  *   GET /api/health, /api/ready, /release.json, /metrics (loopback)
  *
  * The forum is OpenVibe.Community's again (owner decision, 2026-10-08), and it lives at /forum there
@@ -20,6 +20,7 @@
  * Space holds hosted content and emits hosting lifecycle events. The historical forum rows belong
  * to Community; the forum redirects below stay intact. See README.md.
  */
+const crypto = require('crypto');
 const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
@@ -252,6 +253,44 @@ async function createApp(opts = {}) {
         try { rows = await discovery.sitemapRows(release.full().released_at === release.full().booted_at ? undefined : release.full().released_at, db); } catch { return res.status(503).end(); }
         res.type('application/xml').set('Cache-Control', cache.htmlHeaders({ maxAge: 3600 })).send(seo.sitemapXml(rows));
     });
+    const sendFeed = (req, res, type, xml) => {
+        const etag = `"${crypto.createHash('sha256').update(xml).digest('hex').slice(0, 32)}"`;
+        res.type(type).set('Cache-Control', 'public, max-age=300').set('ETag', etag);
+        const inm = req.headers && req.headers['if-none-match'];
+        if (inm && String(inm).split(',').some((t) => t.trim() === etag || t.trim() === `W/${etag}`)) return res.status(304).end();
+        return res.send(xml);
+    };
+    async function sendSpaceFeed(req, res, format) {
+        const spaces = app.locals.ctx && app.locals.ctx.spaces;
+        const { spaces: rows = [] } = spaces ? await spaces.galleryFeed({ limit: 50 }) : {};
+        const items = rows.slice(0, 50).map((s) => {
+            const published = Number.isFinite(Number(s.published_at)) ? new Date(Number(s.published_at)).toISOString() : undefined;
+            const description = String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 500)
+                || `A space by ${s.owner_name || s.owner_username || 'someone'} on OpenVibe.Space.`;
+            const author = s.owner_name || s.owner_username;
+            return {
+                title: s.name,
+                link: `${config.baseUrl}/spaces/${encodeURIComponent(s.slug)}`,
+                guid: `urn:openvibe.space:${s.id}`,
+                description,
+                published,
+                updated: published,
+                ...(author ? { author: String(author) } : {}),
+            };
+        });
+        const self = `${config.baseUrl}/feed.${format === 'rss' ? 'xml' : 'atom'}`;
+        const xml = seo.feedXml({
+            title: 'OpenVibe.Space: newest public spaces',
+            link: `${config.baseUrl}/spaces`,
+            description: 'The newest public spaces made on OpenVibe.Space, with their makers and publish times.',
+            language: 'en',
+            selfUrl: self,
+            items,
+        }, { format });
+        return sendFeed(req, res, format === 'rss' ? 'application/rss+xml' : 'application/atom+xml', xml);
+    }
+    app.get('/feed.xml', wrap(async (req, res) => sendSpaceFeed(req, res, 'rss')));
+    app.get('/feed.atom', wrap(async (req, res) => sendSpaceFeed(req, res, 'atom')));
 
     // ── Pages ────────────────────────────────────────────────
     // The public home page: what works now and what comes next.
