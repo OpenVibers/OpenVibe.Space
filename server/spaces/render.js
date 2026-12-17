@@ -32,6 +32,13 @@ function page(o) {
 const signInHref = (next) => `/auth/login?next=${encodeURIComponent(next)}`;
 const capList = (list) => `<ul class="sp-caps">${list.filter((c) => CAP_TEXT[c]).map((c) => `<li><i class="ovg-fill" data-ov-icon="${CAP_TEXT[c].icon}" aria-hidden="true"></i> ${esc(CAP_TEXT[c].text)}</li>`).join('')}</ul>`;
 
+function ownerLabel(space, fallback = 'the author') {
+    const handle = space.owner_username;
+    const label = space.owner_name;
+    return (handle && label && label.toLowerCase() === handle.toLowerCase()) ? label
+        : handle ? '@' + handle : fallback;
+}
+
 function card(s, { mine = false } = {}) {
     const live = Boolean(s.site_id);
     return `<article class="sp-card">
@@ -40,7 +47,7 @@ function card(s, { mine = false } = {}) {
     <h3>${esc(s.name)}</h3>
     <p>${esc(s.description || 'No description yet.')}</p>
   </a>
-  <footer><span>${mine ? `edited ${esc(ago(s.updated_at))}` : `by @${esc(s.owner_username || 'someone')}`}</span>${s.forks ? `<span><i class="ovg-fill" data-ov-icon="branch" aria-hidden="true"></i> ${Number(s.forks)}</span>` : ''}</footer>
+  <footer><span>${mine ? `edited ${esc(ago(s.updated_at))}` : `by ${esc(ownerLabel(s, 'someone'))}`}</span>${s.forks ? `<span><i class="ovg-fill" data-ov-icon="branch" aria-hidden="true"></i> ${Number(s.forks)}</span>` : ''}</footer>
 </article>`;
 }
 
@@ -189,16 +196,16 @@ function spacePage({ viewer, space, owner, url, csrf, forkedFrom }) {
   <p class="eyebrow">${live ? 'Space' : 'Draft space'}</p>
   <div class="sp-head">${kit.pageHead({ title: `${space.name}`, icon: 'home', back: { href: '/', label: 'Home' } })}<div class="sp-actions">${actions}</div></div>
   <p class="sp-lede">${esc(space.description || 'No description yet.')}</p>
-  <p class="sp-muted">by <a href="https://openvibe.network/@${esc(encodeURIComponent(space.owner_username))}">@${esc(space.owner_username)}</a>${forkedFrom ? ` · forked from <a href="/spaces/${esc(forkedFrom.slug)}">${esc(forkedFrom.name)}</a>` : ''}${space.forks ? ` · ${Number(space.forks)} fork${space.forks === 1 ? '' : 's'}` : ''}${live ? ` · <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>` : ''}</p>
+  <p class="sp-muted">by <a href="https://openvibe.network/@${esc(encodeURIComponent(space.owner_username))}">${esc(ownerLabel(space))}</a>${forkedFrom ? ` · forked from <a href="/spaces/${esc(forkedFrom.slug)}">${esc(forkedFrom.name)}</a>` : ''}${space.forks ? ` · ${Number(space.forks)} fork${space.forks === 1 ? '' : 's'}` : ''}${live ? ` · <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>` : ''}</p>
   ${live ? `<div class="sp-frame"><iframe src="${esc(url)}" title="${esc(space.name)}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-by-user-activation"></iframe></div>`
         : `<p class="sp-flash">This space is a draft: only its maker can open it, in the editor.</p>`}
   <h2 class="ovk-titled sp-subtitle">${sectionIcon('members')}What it can do when you sign in</h2>
   ${capList(caps(space)) || '<p class="sp-muted">Nothing: it does not use your account.</p>'}
 </div>`;
     return page({
-        title: space.name, description: space.description || `${space.name}: a space on OpenVibe.Space by @${space.owner_username}.`, path: `/spaces/${space.slug}`,
+        title: space.name, description: space.description || `${space.name}: a space on OpenVibe.Space by ${ownerLabel(space)}.`, path: `/spaces/${space.slug}`,
         styles: ['kit.css'], robots: live && space.visibility === 'public' ? 'index,follow' : 'noindex,nofollow', body,
-        jsonLd: live ? { '@context': 'https://schema.org', '@type': 'WebApplication', name: space.name, url, description: space.description || undefined, applicationCategory: 'WebApplication', author: { '@type': 'Person', name: space.owner_username } } : undefined,
+        jsonLd: live ? { '@context': 'https://schema.org', '@type': 'WebApplication', name: space.name, url, description: space.description || undefined, applicationCategory: 'WebApplication', author: { '@type': 'Person', name: ownerLabel(space) } } : undefined,
     });
 }
 
@@ -377,7 +384,7 @@ function connectPage({ viewer, space, csrf, challenge, state, returnPath }) {
   <div class="sp-connect-card">
     <p class="eyebrow">Sign in to a space</p>
     ${kit.pageHead({ title: `${space.name}`, icon: 'home', back: { href: '/', label: 'Home' } })}
-    <p class="sp-muted">by @${esc(space.owner_username)} · ${esc(`${space.slug}`)}.openvibe.website</p>
+    <p class="sp-muted">by ${esc(ownerLabel(space))} · ${esc(`${space.slug}`)}.openvibe.website</p>
     <p>Signed in as <strong>${esc(u.display_name || u.username || 'you')}</strong>. If you continue, this space may:</p>
     ${capList(caps(space).length ? caps(space) : ['profile'])}
     <p class="sp-muted">It never sees your password or your OpenVibe session, and the sign-in lasts a day. Spaces are made by people on OpenVibe, not by OpenVibe.</p>
