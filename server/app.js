@@ -181,11 +181,16 @@ async function createApp(opts = {}) {
     // The gallery and a public space's Markdown twins: before the hosting routes, which answer the HTML pages.
     // /spaces.md and /spaces/<name>.md, plus Accept: text/markdown negotiation on /spaces and /spaces/<name>.
     app.use((req, res, next) => {
-        const p = String(req.path || '');
+        const raw = String(req.path || '');
+        const p = raw.length > 1 ? raw.replace(/\/+$/, '') : raw;
         const reserved = /^\/spaces\/(?:new|mine|guest)$/i.test(p);
         const spacePath = p === '/spaces' || (/^\/spaces\/[a-z0-9][a-z0-9-]*$/i.test(p) && !reserved);
         if (spacePath) res.vary('Accept');
-        if (/^\/spaces(?:\/[a-z0-9][a-z0-9-]*)?\.md$/i.test(p) || (spacePath && req.accepts(['html', 'text/markdown']) === 'text/markdown')) return agentRouter(req, res, next);
+        if (/^\/spaces(?:\/[a-z0-9][a-z0-9-]*)?\.md$/i.test(p) || (spacePath && req.accepts(['html', 'text/markdown']) === 'text/markdown')) {
+            const original = req.url;
+            if (p !== raw) req.url = p + original.slice(raw.length);
+            return agentRouter(req, res, (err) => { req.url = original; next(err); });
+        }
         return next();
     });
     hosting.mountRoutes(app);
