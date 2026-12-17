@@ -7,7 +7,7 @@ const { boot } = require('./stageb/boot');
     try {
         const r = await t.api('GET', '/spaces');
         assert.strictEqual(r.status, 200);
-        assert.match(r.text, /<h1>Make a space\./);
+        assert.match(r.text, /<h1 id="sp-gallery"[^>]*>.*Spaces people made<\/h1>/);
         assert.match(r.text, />Sign in to make a space<\/a>/);
         assert.match(r.text, /<input name="q" value="" placeholder="Search spaces" aria-label="Search spaces" maxlength="80" data-ov-trending="off">/);
         console.log('ui-notes: the guest CTA names sign-in and the search prompt stays stable');

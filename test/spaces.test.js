@@ -50,7 +50,8 @@ function fakeAi() {
     await check('the gallery shows the templates to everyone, with a sign-in to start', async () => {
         const r = await t.api('GET', '/spaces');
         assert.strictEqual(r.status, 200);
-        assert.match(r.text, /<h1>Make a space\./);
+        assert.match(r.text, /<h1 id="sp-gallery"[^>]*>.*Spaces people made<\/h1>/);
+        assert.ok(r.text.indexOf('Spaces people made') < r.text.indexOf('Make a space') || r.text.includes('sp-make-secondary'), 'the gallery leads and creation is secondary');
         for (const name of ['Guestbook', 'AI buddy', 'Quick poll', 'Reaction game', 'Private to-dos']) assert.ok(r.text.includes(name), name);
         assert.match(r.text, /Sign in to start/);
         assert.doesNotMatch(r.text, /name="template"/, 'no start form for someone signed out');
