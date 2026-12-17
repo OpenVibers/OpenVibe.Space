@@ -11,6 +11,7 @@ const ovServe = require('openvibe-shared/serve');
 /** Shared's transfer engine (deploys in pieces), once the pinned openvibe-shared has it (4.416.0); hosting-upload.js asks. */
 const transferTag = () => { try { return `<script src="${ovServe.url('ov-transfer.js')}" defer></script>`; } catch { return ''; } };
 const shell = require('openvibe-shared/shell');
+const seo = require('openvibe-shared/seo');
 const appIcon = require('openvibe-shared/app-icon');
 const fs = require('fs');
 const path = require('path');
@@ -129,7 +130,7 @@ function renderPage(o) {
     const canonical = abs(o.canonicalPath || '/');
     const nav = navbarInit(o);
     const foot = footerInit(o);
-    const feeds = o.feeds || [];
+    const feedLinks = seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', title: `${SITE_NAME}: newest public spaces` });
     const image = o.ogImage || DEFAULT_OG_IMAGE;
 
     // shell.page writes the document, the SEO head and ai-summary, the theme-loader, navbar.js/footer.js
@@ -157,7 +158,7 @@ function renderPage(o) {
             '<link rel="icon" type="image/svg+xml" href="/assets/logo.svg">',
             // The shared card is 1200×630; a page's own image carries its own dimensions.
             image === DEFAULT_OG_IMAGE ? '<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">' : '',
-            ...feeds.map((f) => `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(f.title)}" href="${escapeHtml(f.href)}">`),
+            feedLinks,
             ...[...new Set(['kit.css', ...(o.styles || [])])].map((name) => `<link rel="stylesheet" href="${ovServe.url(name)}">`),
             `<link rel="stylesheet" href="${asset('css/space.css')}">`,
             // Page-only stylesheets of this site (the dashboard's hosting.css), after space.css; the home page loads none.
