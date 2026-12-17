@@ -7,6 +7,7 @@ module.exports = {
     home: 'https://openvibe.space', api: '/api/v1',
     docs: 'https://openvibe.services/docs/api',
     openapi: '/openapi.json',
+    mcp: { transport: 'streamable-http', url: 'https://openvibe.services/mcp' },
     policy: {
         auth: ['none', 'bearer', 'Network OIDC'],
         rateLimit: 'The hosting API is rate limited per caller; the owner\'s plan sets the numbers.',

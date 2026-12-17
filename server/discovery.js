@@ -16,6 +16,21 @@ const { abs } = require('./render/layout');
 const ROBOTS_DISALLOW = ['/api/', '/auth/', '/dashboard', '/projects/', '/sites/', '/deploys/', '/domains/', '/preview/', '/*?sso=', '/spaces/new', '/spaces/mine', '/spaces/*/edit', '/spaces/*/connect', '/_openvibe/'];
 const SUMMARY = 'OpenVibe.Space is where people make spaces: small apps on their OpenVibe account, built by OpenVibe AI from a description or started from a template and changed in a browser editor, that sign visitors in with OpenVibe, keep shared lists and private data, and talk to OpenVibe AI. It also serves tested static hosting (immutable deploys, rollback, previews, Git ingest, verified custom domains), open to OpenVibe staff until the public launch. The forum that used to live here is on OpenVibe.Community.';
 
+/** The public command line: the gallery, the API manifest and release, and the home Markdown twin. */
+function commandLine() {
+    const u = String(config.baseUrl).replace(/\/+$/, '');
+    return `## Command line
+
+Public spaces, API paths, release and Markdown with curl and jq:
+
+\`\`\`sh
+curl -fsS "${u}/api/v1/apps/gallery?limit=5" | jq '.spaces | map({slug, name})'
+curl -fsS "${u}/openapi.json" | jq '.paths | keys | length'
+curl -fsS "${u}/release.json" | jq '{service, release}'
+curl -fsS -H "Accept: text/markdown" "${u}/" | head -20
+\`\`\``;
+}
+
 // ── llms.txt / llms-full.txt (llmstxt.org) ───────────────────
 // AGT-5: each of Space's own pages is linked at its Markdown twin (llmsTxt's markdown: true, base: baseUrl).
 // /spaces and /spaces/new have no twin yet (llms-twins-probe, 11-03), so they keep their URL and say (HTML).
@@ -31,6 +46,12 @@ function llmsSections() {
             { title: 'The forum', url: `${config.communityUrl}/forum`, note: 'OpenVibe.Community hosts the forum' },
             { title: 'OpenVibe.Network', url: config.networkUrl, note: 'identity, accounts and sign-in' },
         ] },
+        { title: 'API and agents', links: [
+            { title: 'OpenAPI 3.1 document', url: `${u}/openapi.json`, note: 'the public Space API' },
+            { title: 'Agent descriptor', url: `${u}/.well-known/agent.json`, note: 'API, OpenAPI, docs and policy' },
+            { title: 'MCP servers', url: `${u}/.well-known/mcp.json`, note: 'the OpenVibe network MCP server' },
+            { title: 'The OpenVibe network for agents', url: 'https://openvibe.network/agents', note: 'every site and tool, MCP tools and CLI recipes' },
+        ] },
     ];
 }
 
@@ -45,7 +66,11 @@ function llmsOptional() {
 }
 
 async function llmsFullSections() {
-    return [{ title: 'OpenVibe.Space', pages: [{ title: 'What Space does', url: '/', text: SUMMARY }] }];
+    return [
+        // Recipes first so the 512 KiB truncation drops pages, never the command line.
+        { title: 'Command line', pages: [{ title: 'curl and jq recipes', url: abs('/llms.txt'), text: commandLine().replace(/^## Command line\n\n/, '') }] },
+        { title: 'OpenVibe.Space', pages: [{ title: 'What Space does', url: '/', text: SUMMARY }] },
+    ];
 }
 
 // ── sitemap.xml rows ─────────────────────────────────────────
@@ -67,4 +92,4 @@ async function sitemapRows(releaseLastmod, db = null) {
     return rows;
 }
 
-module.exports = { ROBOTS_DISALLOW, SUMMARY, llmsSections, llmsOptional, llmsFullSections, sitemapRows };
+module.exports = { ROBOTS_DISALLOW, SUMMARY, commandLine, llmsSections, llmsOptional, llmsFullSections, sitemapRows };
