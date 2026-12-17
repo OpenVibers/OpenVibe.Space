@@ -49,12 +49,12 @@ const ORIGIN = 'https://openvibe.space';
             assert.ok(rss.headers.etag, 'RSS has an ETag');
             assert.match(rss.text, /<rss version="2\.0"/);
             assert.match(rss.text, new RegExp(`<title>Quick polls</title><link>https://openvibe\\.space/spaces/${second}</link>`));
-            assert.match(rss.text, new RegExp(`<guid isPermaLink="false">tag:openvibe\\.space,2026:space/${secondId}</guid>`));
+            assert.match(rss.text, new RegExp(`<guid isPermaLink="false">urn:openvibe\\.space:${secondId}</guid>`));
             assert.match(rss.text, /<description>Small polls for friends\.<\/description><pubDate>/);
             assert.match(rss.text, /<author>noreply@openvibe\.space<\/author>/, 'RSS author is a valid email address');
             assert.match(rss.text, /<description>Small polls for friends\.<\/description><pubDate>/);
             assert.ok(rss.text.indexOf('Quick polls') < rss.text.indexOf('Guestbook'), 'newest first');
-            assert.ok(rss.text.includes(`spaces/${first}</link>`) && rss.text.includes(`tag:openvibe.space,2026:space/${firstId}`));
+            assert.ok(rss.text.includes(`spaces/${first}</link>`) && rss.text.includes(`urn:openvibe.space:${firstId}`));
             for (const hiddenName of [draft, hidden]) assert.ok(!rss.text.includes(`spaces/${hiddenName}`), 'drafts and unlisted spaces stay out');
             assert.ok(!rss.text.includes('Secret draft') && !rss.text.includes('Link only'));
 
