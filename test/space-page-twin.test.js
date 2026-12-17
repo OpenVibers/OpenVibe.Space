@@ -38,6 +38,28 @@ const ORIGIN = 'https://openvibe.space';
             assert.ok(r.text.includes('Quiet Lighthouse Trivia'));
             assert.notStrictEqual((await t.api('GET', '/spaces/no-such-space.md')).status, 200);
         });
+        await check('gallery and public space negotiate Markdown, and HTML varies on Accept', async () => {
+            const galleryMd = await t.api('GET', '/spaces.md');
+            assert.strictEqual(galleryMd.status, 200, galleryMd.text);
+            assert.match(String(galleryMd.headers['content-type']), /^text\/markdown/);
+            assert.ok(galleryMd.text.includes('Spaces people made'));
+            const galleryAcc = await t.api('GET', '/spaces', { headers: { accept: 'text/markdown' } });
+            assert.strictEqual(galleryAcc.status, 200);
+            assert.match(String(galleryAcc.headers['content-type']), /^text\/markdown/);
+            assert.match(String(galleryAcc.headers.vary || ''), /Accept/i);
+            const spaceAcc = await t.api('GET', `/spaces/${slug}`, { headers: { accept: 'text/markdown' } });
+            assert.strictEqual(spaceAcc.status, 200);
+            assert.match(String(spaceAcc.headers['content-type']), /^text\/markdown/);
+            const galleryHtml = await t.api('GET', '/spaces', { headers: { accept: 'text/html' } });
+            assert.match(String(galleryHtml.headers['content-type']), /^text\/html/);
+            assert.match(String(galleryHtml.headers.vary || ''), /Accept/i);
+        });
+        await check('template start controls name the template', async () => {
+            const g = await t.api('GET', '/spaces', { session: alice });
+            assert.strictEqual(g.status, 200);
+            assert.doesNotMatch(g.text, />Start from this</);
+            assert.match(g.text, />Start from [A-Za-z][^<]*<\/button>/);
+        });
     } finally { await t.close(); }
     done();
 })().catch((err) => { process.stderr.write(`${err.stack}\n`); process.exit(1); });

@@ -176,11 +176,18 @@ async function createApp(opts = {}) {
     const agentRouter = express.Router();
     require('openvibe-shared/agent-layer').mount(agentRouter, {
         descriptor: require('./agent-descriptor'),
-        render: require('./agent-pages').createAgentPages({ pages: require('./render/pages'), config }).renderPublicPage,
+        render: require('./agent-pages').createAgentPages({ pages: require('./render/pages'), config, spaces: () => app.locals.ctx && app.locals.ctx.spaces }).renderPublicPage,
     });
-    // A space's own page, /spaces/<name>.md: before the hosting routes, which took "<name>.md" for a space's name and answered 404. Only this
-    // address: a .md deeper down, or under the API, is a file of somebody's space.
-    app.use((req, res, next) => (/^\/spaces\/[a-z0-9][a-z0-9-]*\.md$/i.test(req.path) ? agentRouter(req, res, next) : next()));
+    // The gallery and a public space's Markdown twins: before the hosting routes, which answer the HTML pages.
+    // /spaces.md and /spaces/<name>.md, plus Accept: text/markdown negotiation on /spaces and /spaces/<name>.
+    app.use((req, res, next) => {
+        const p = String(req.path || '');
+        const reserved = /^\/spaces\/(?:new|mine|guest)$/i.test(p);
+        const spacePath = p === '/spaces' || (/^\/spaces\/[a-z0-9][a-z0-9-]*$/i.test(p) && !reserved);
+        if (spacePath) res.vary('Accept');
+        if (/^\/spaces(?:\/[a-z0-9][a-z0-9-]*)?\.md$/i.test(p) || (spacePath && req.accepts(['html', 'text/markdown']) === 'text/markdown')) return agentRouter(req, res, next);
+        return next();
+    });
     hosting.mountRoutes(app);
 
     // ── Auth (OAuth2 client of OpenVibe.Network) ─────────────
@@ -267,7 +274,7 @@ async function createApp(opts = {}) {
             const published = Number.isFinite(Number(s.published_at)) ? new Date(Number(s.published_at)).toISOString() : undefined;
             const description = String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 500)
                 || `A space by ${s.owner_name || s.owner_username || 'someone'} on OpenVibe.Space.`;
-            const author = s.owner_name || s.owner_username;
+            const author = s.owner_name || s.owner_username || 'OpenVibe.Space';
             return {
                 title: s.name,
                 link: `${config.baseUrl}/spaces/${encodeURIComponent(s.slug)}`,
@@ -275,7 +282,7 @@ async function createApp(opts = {}) {
                 description,
                 published,
                 updated: published,
-                ...(author ? { author: String(author) } : {}),
+                author: format === 'rss' ? 'noreply@openvibe.space' : String(author),
             };
         });
         const self = `${config.baseUrl}/feed.${format === 'rss' ? 'xml' : 'atom'}`;

@@ -5,7 +5,7 @@
 // A twin is the page's own render, signed out: the same builder, the same data, no personalisation.
 // The home takes no viewer at all and the update log renders the shared update log, so neither can
 // carry a person's view. A path with no twin answers 404.
-const TWIN_PATH_RE = /^\/(?:updates)?$/;
+const TWIN_PATH_RE = /^\/(?:updates|spaces(?:\/[a-z0-9][a-z0-9-]*)?)?$/;
 
 /** The pages that have a twin (the path, without the query). */
 function hasTwin(path) {
@@ -14,12 +14,29 @@ function hasTwin(path) {
     return TWIN_PATH_RE.test(p);
 }
 
-function createAgentPages({ pages, config }) {
+function createAgentPages({ pages, config, spaces: getSpaces = null }) {
+    const spacesRender = require('./spaces/render');
+    const templates = require('./spaces/templates');
     async function renderPublicPage(path) {
         if (!hasTwin(path)) return null;
         const p = String(path || '/').replace(/\/+$/, '') || '/';
         if (p === '/' || p === '/index') return { html: pages.homePage() };
         if (p === '/updates') return { html: pages.updatesPage({ config }) };
+        const spaces = getSpaces ? getSpaces() : null;
+        if (p === '/spaces') {
+            if (!spaces) return null;
+            const rows = await spaces.gallery({ q: '', sort: 'new' });
+            return { html: spacesRender.galleryPage({ viewer: null, spaces: rows, templates: templates.list(), q: '', sort: 'new', csrf: '' }) };
+        }
+        const m = /^\/spaces\/([a-z0-9][a-z0-9-]*)$/i.exec(p);
+        if (m) {
+            if (!spaces) return null;
+            try {
+                const { space } = await spaces.load({ kind: 'anonymous' }, m[1], 'read');
+                if (!space.site_id || space.visibility !== 'public') return null;
+                return { html: spacesRender.spacePage({ viewer: null, space, owner: false, url: spaces.urlOf(space), csrf: '', forkedFrom: null }) };
+            } catch { return null; }
+        }
         return null;
     }
 

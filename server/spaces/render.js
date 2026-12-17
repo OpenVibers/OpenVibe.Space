@@ -55,7 +55,7 @@ function templateCards(templates, { viewer, csrf, compact = false }) {
     return `<div class="sp-templates ${compact ? 'is-compact' : ''}">${templates.map((t) => `<div class="sp-template" style="--tpl:${esc(t.accent)}">
   <span class="sp-template-icon"><i class="ovg-fill" data-ov-icon="${esc(t.icon)}" aria-hidden="true"></i></span>
   <h3>${esc(t.name)}</h3><p>${esc(t.description)}</p>
-  ${viewer ? `<form method="post" action="/spaces/new"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="template" value="${esc(t.id)}"><button class="sp-btn">Start from this</button></form>`
+  ${viewer ? `<form method="post" action="/spaces/new"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="template" value="${esc(t.id)}"><button class="sp-btn">Start from ${esc(t.name)}</button></form>`
         : `<a class="sp-btn" href="${signInHref('/spaces/new')}">Sign in to start</a>`}
 </div>`).join('')}</div>`;
 }
@@ -74,17 +74,16 @@ function galleryPage({ viewer, spaces, templates, q, sort, csrf }) {
     });
     const list = spaces.length ? `<div class="sp-grid">${spaces.map((s) => card(s)).join('')}</div>`
         : kit.empty({ icon: 'grid', text: q ? `No published space matches “${q}”.` : 'Published spaces appear here. Start one from a template below and run it in the editor right away.', action: q ? { href: '/spaces', label: 'Clear search', icon: 'search' } : { href: makeHref, label: makeLabel, icon: 'plus' } });
-    const lead = `<section class="sp-section sp-lead"><div class="sp-head"><div><h1>Make a space.</h1><p>A small app on your OpenVibe account: describe it and OpenVibe AI builds it, or start from a template.</p></div><a class="sp-btn" href="${makeHref}">${makeLabel}</a></div></section>`;
-    const body = `${lead}
-<section class="sp-section" aria-labelledby="sp-gallery">
+    const body = `<section class="sp-section sp-gallery-first" aria-labelledby="sp-gallery">
   <div class="sp-head">
-    <h2 id="sp-gallery" class="ovk-titled">${sectionIcon('members')}Spaces people made</h2>
+    <h1 id="sp-gallery" class="ovk-titled">${sectionIcon('members')}Spaces people made</h1>
     <form class="sp-search" method="get" action="/spaces" role="search">
       <input name="q" value="${esc(q || '')}" placeholder="Search spaces" aria-label="Search spaces" maxlength="80" data-ov-trending="off">
       <select name="sort" aria-label="Sort"><option value="new"${sort !== 'popular' ? ' selected' : ''}>Newest</option><option value="popular"${sort === 'popular' ? ' selected' : ''}>Most forked</option></select>
       <button class="sp-btn sp-btn-quiet">Search</button>
     </form>
   </div>
+  <p class="sp-make-secondary">Made an app? <a class="sp-btn sp-btn-quiet" href="${makeHref}">${makeLabel}</a> <span class="sp-muted">A small app on your OpenVibe account: describe it and OpenVibe AI builds it, or start from a template.</span></p>
   ${list}
 </section>
 <section class="sp-section" aria-labelledby="sp-starters">
@@ -128,7 +127,7 @@ function newPage({ viewer, templates, csrf, error, prompt, aiOn, buildsLeft, pic
     const picked = pick ? `<section class="sp-pick" style="--tpl:${esc(pick.accent)}" aria-labelledby="sp-pick-h">
   <span class="sp-template-icon"><i class="ovg-fill" data-ov-icon="${esc(pick.icon)}" aria-hidden="true"></i></span>
   <div class="sp-pick-text"><p class="eyebrow">The template you picked</p><h2 id="sp-pick-h" class="ovk-titled">${sectionIcon('grid')}${esc(pick.name)}</h2><p>${esc(pick.description)}</p></div>
-  <form method="post" action="/spaces/new"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="template" value="${esc(pick.id)}"><button class="sp-btn">Start from this</button></form>
+  <form method="post" action="/spaces/new"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="template" value="${esc(pick.id)}"><button class="sp-btn">Start from ${esc(pick.name)}</button></form>
 </section>` : '';
     const body = `<div class="sp-wrap">
   ${kit.pageHead({ title: `${pick ? 'Make it yours' : 'What do you want to make?'}`, icon: 'home', back: { href: '/', label: 'Home' } })}
@@ -361,7 +360,7 @@ function guestPage({ templates, error, prompt, aiOn, pick = null, from = null })
     const picked = pick ? `<section class="sp-pick" style="--tpl:${esc(pick.accent)}" aria-labelledby="sp-pick-h">
   <span class="sp-template-icon"><i class="ovg-fill" data-ov-icon="${esc(pick.icon)}" aria-hidden="true"></i></span>
   <div class="sp-pick-text"><p class="eyebrow">The template you picked</p><h2 id="sp-pick-h" class="ovk-titled">${sectionIcon('grid')}${esc(pick.name)}</h2><p>${esc(pick.description)}</p></div>
-  <form method="post" action="/spaces/guest"><input type="hidden" name="template" value="${esc(pick.id)}"><button class="sp-btn">Start from this</button></form>
+  <form method="post" action="/spaces/guest"><input type="hidden" name="template" value="${esc(pick.id)}"><button class="sp-btn">Start from ${esc(pick.name)}</button></form>
 </section>` : '';
     const cards = templates.map((t) => `<div class="sp-template" style="--tpl:${esc(t.accent)}">
   <span class="sp-template-icon"><i class="ovg-fill" data-ov-icon="${esc(t.icon)}" aria-hidden="true"></i></span>

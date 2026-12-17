@@ -269,6 +269,9 @@ body[data-page="spaces"] .page:has(.sp-editor) { padding-bottom: 0; }
 @keyframes sp-travel-in{from{opacity:0;transform:translateY(calc(-4px * var(--ov-move,1)))}}
 html[data-ov-motion="off"] .sp-ed-travel{animation:none}
 
-/* Task 89 (12-16): /spaces leads with the gallery and search; compact lead keeps Make a space secondary (#139, #1886, #2103). */
-.sp-lead .sp-head h1 { margin: 0 0 4px; font-size: clamp(1.7rem, 4vw, 2.4rem); letter-spacing: -.03em; }
-.sp-lead .sp-head p { max-width: 760px; }
+/* Task 165 (12-17): /spaces leads with the gallery and search; creation is a short secondary action (#1886/#2103/#2319). */
+.sp-gallery-first .sp-head { align-items: flex-start; }
+.sp-gallery-first .sp-head h1 { margin: 0 0 4px; font-size: clamp(1.7rem, 4vw, 2.4rem); letter-spacing: -.03em; }
+.sp-make-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.sp-make-secondary .sp-btn { margin: 0; }
+.sp-gallery-first { margin-top: 12px; }
