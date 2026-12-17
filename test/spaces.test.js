@@ -175,11 +175,24 @@ function fakeAi() {
         const feed = await t.api('GET', '/api/v1/apps/gallery?limit=1');
         assert.strictEqual(feed.status, 200, feed.text);
         assert.ok(feed.json().spaces.some((x) => x.id === space.id && x.url === url));
+        const author = await t.api('GET', `/api/v1/people/${alice.subject}/spaces`);
+        assert.strictEqual(author.status, 200, author.text);
+        assert.deepStrictEqual(author.json().spaces.map((s) => s.id), [space.id]);
+        assert.deepStrictEqual((await t.api('GET', `/api/v1/people/${bob.subject}/spaces`)).json().spaces, []);
+        assert.strictEqual((await t.api('GET', '/api/v1/people/alice/spaces')).status, 404);
+        assert.strictEqual((await t.api('GET', `/api/v1/people/${alice.subject}/spaces?cursor=bad`)).status, 400);
+        await t.ctx.store.db.prepare('UPDATE space_sites SET unlisted = true WHERE id = ?').run(space.site_id);
+        try {
+            assert.deepStrictEqual((await t.api('GET', `/api/v1/people/${alice.subject}/spaces`)).json().spaces, []);
+            assert.deepStrictEqual((await t.api('GET', `/api/v1/people/${alice.subject}/sites`)).json().sites, []);
+        } finally { await t.ctx.store.db.prepare('UPDATE space_sites SET unlisted = false WHERE id = ?').run(space.site_id); }
+
         assert.strictEqual((await t.api('GET', '/api/v1/apps/gallery?cursor=bad')).status, 400);
         assert.match((await t.api('GET', '/spaces')).text, new RegExp(`href="/spaces/${slug}"`));
         assert.match((await t.api('GET', '/sitemap.xml')).text, new RegExp(`/spaces/${slug}</loc>`));
         const p = await t.api('GET', `/spaces/${slug}`, { session: bob });
         assert.strictEqual(p.status, 200);
+        assert.ok(p.text.includes(`href="https://openvibe.network/u/${alice.subject}"`));
         assert.match(p.text, new RegExp(`<iframe src="${url}"`));
         assert.match(p.headers['content-security-policy'], /frame-src [^;]*https:\/\/\*\.openvibe\.website/);
         assert.strictEqual((p.text.match(/data-ov-share-sheet/g) || []).length, 1, 'one Share button');

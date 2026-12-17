@@ -190,6 +190,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
     function project(d, name) {
         const ch = d.channel || {};
         const username = String(ch.username || name);
+        const subject = /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(ch.subject_id || '') ? ch.subject_id : null;
         const media = (list) => (Array.isArray(list) ? list : []).filter((v) => v && v.watch_id && (v.visibility == null || v.visibility === 'public') && v.is_public !== 0 && v.is_public !== false).slice(0, 12).map((v) => ({
             title: String(v.title || '').slice(0, 200), url: `${config.videoUrl}/watch?v=${encodeURIComponent(v.watch_id)}`, thumbnail: httpsUrl(v.thumbnail_url),
             duration_seconds: Number(v.duration_seconds) || null, created_at: isoOf(v.created_at), views: Number(v.unique_views ?? v.view_count) || 0,
@@ -199,7 +200,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
             username, name: String(ch.display_name || username).slice(0, 80), title: String(ch.title || '').slice(0, 200),
             about: String(ch.bio || ch.description || '').slice(0, 1000), avatar: httpsUrl(ch.avatar_url), category: ch.category || null,
             followers: Number(ch.follower_count) || 0, color: /^#[0-9a-f]{3,8}$/i.test(String(ch.profile_color || '')) ? ch.profile_color : null,
-            url: `${config.liveUrl}/@${encodeURIComponent(username)}`,
+            url: subject ? `${config.liveUrl}/u/${subject}` : `${config.liveUrl}/@${encodeURIComponent(username)}`,
             live: s ? { title: String(s.title || '').slice(0, 200), viewers: Number(s.viewer_count) || 0, started_at: isoOf(s.started_at), thumbnail: httpsUrl(s.thumbnail_url) } : null,
             last_stream: d.last_session ? { title: String(d.last_session.title || '').slice(0, 200), ended_at: isoOf(d.last_session.ended_at) } : null,
             recent_starts: (Array.isArray(d.recent_starts) ? d.recent_starts : []).slice(0, 10).map(isoOf).filter(Boolean),
@@ -209,22 +210,32 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
         };
     }
     async function channelOf(space, username) {
-        const name = username == null || username === '' ? space.owner_username : String(username);
-        if (!CHANNEL_RE.test(String(name || ''))) throw new ApiError(422, 'space.invalid_channel', 'a channel is an OpenVibe username');
-        const key = name.toLowerCase();
-        const hit = channels.get(key);
+        const ownChannel = username == null || username === '';
+        const subject = ownChannel ? space.owner_subject : null;
+        const name = ownChannel ? '' : String(username);
+        if (ownChannel && !/^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(subject || '')) return null;
+        if (!ownChannel && !CHANNEL_RE.test(name)) throw new ApiError(422, 'space.invalid_channel', 'a channel is an OpenVibe username');
+        // Only cache a channel picked by permanent identity. A handle queried by name is a fresh lookup.
+        const hit = subject && channels.get(subject);
         if (hit && now() - hit.at < 60_000) return hit.value;
+        const suffix = ownChannel ? `by-subject/${subject}` : encodeURIComponent(name);
         let res;
         try {
-            res = await fetchImpl(`${config.liveInternalUrl}/api/streams/channel/${encodeURIComponent(name)}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+            res = await fetchImpl(`${config.liveInternalUrl}/api/streams/channel/${suffix}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
         } catch { throw new ApiError(503, 'space.channel_unavailable', 'OpenVibe.Live did not answer; try again in a moment'); }
         let value = null;
         if (res.status !== 404) {
             if (!res.ok) throw new ApiError(503, 'space.channel_unavailable', 'OpenVibe.Live did not answer; try again in a moment');
-            value = project(await res.json(), name);
+            const payload = await res.json();
+            if (ownChannel && payload.channel?.subject_id !== subject) {
+                throw new ApiError(503, 'space.channel_unavailable', 'Could not verify the maker’s OpenVibe channel');
+            }
+            value = project(payload, name);
         }
-        if (channels.size >= 500) channels.delete(channels.keys().next().value);
-        channels.set(key, { at: now(), value });
+        if (subject) {
+            if (channels.size >= 500) channels.delete(channels.keys().next().value);
+            channels.set(subject, { at: now(), value });
+        }
         return value;
     }
 

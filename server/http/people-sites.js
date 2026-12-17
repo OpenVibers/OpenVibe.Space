@@ -14,14 +14,14 @@ const express = require('express');
 const SUBJECT_RE = /^usr_[0-9A-HJKMNP-TV-Z]{26}$/;
 const MAX = 12;
 
-function createPeopleSites({ db, sites, takedowns, config }) {
+function createPeopleSites({ db, sites, spaces, takedowns, config }) {
     const router = express.Router();
     const q = db.prepare(`SELECT s.id, s.project_id, s.name, s.updated_at, d.created_at AS deployed_at
         FROM space_sites s
         JOIN space_projects p ON p.id = s.project_id
         JOIN space_deploys d ON d.id = s.active_deploy_id
         WHERE p.owner_subject = ? AND p.status = 'active' AND p.environment = 'production'
-          AND s.status = 'active' AND NOT s.scratch AND d.state = 'ready'
+          AND s.status = 'active' AND NOT s.scratch AND NOT s.unlisted AND d.state = 'ready'
         ORDER BY d.created_at DESC, s.seq DESC
         LIMIT ?`);
     const siteUrl = (hostname) => {
@@ -42,6 +42,16 @@ function createPeopleSites({ db, sites, takedowns, config }) {
             }
             res.set('Cache-Control', 'public, max-age=60').json({ sites: out });
         } catch (err) { next(err); }
+    });
+    router.get('/people/:subject/spaces', async (req, res, next) => {
+        try {
+            res.set('Cache-Control', 'no-store');
+            res.set('Access-Control-Allow-Origin', '*');
+            res.json(await spaces.peopleFeed(req.params.subject, { before: req.query.cursor, limit: req.query.limit }));
+        } catch (err) {
+            if (err.status === 400 || err.status === 404) return res.status(err.status).json({ error: err.code, detail: err.message });
+            next(err);
+        }
     });
     return router;
 }
