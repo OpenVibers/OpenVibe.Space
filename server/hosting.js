@@ -171,8 +171,8 @@ function createHosting(app, { db, auth, config: suppliedConfig, now, resolver, f
         app.use('/api/v1/builder/sites', rateLimit({ windowMs: 60_000, max: 60, standardHeaders: true, legacyHeaders: false }), viewers.middleware('api'), require('./spaces/repo-sites-api').createRepoSitesApi({ config, spaces: ctx.spaces, sites, deploys, siteSources, gitPublish, log }));
         app.use('/api/v1/agent/approvals', rateLimit({ windowMs: 60_000, max: 240, standardHeaders: true, legacyHeaders: false }), viewers.middleware('api'), require('./spaces/agent-api').createApprovalsApi({ spaces: ctx.spaces, steps: ctx.spaceSteps, log }));
         // A person's live sites, public (server/http/people-sites.js): Network's profile reads it.
-        app.use('/api/v1', rateLimit({ windowMs: 60_000, max: 240, standardHeaders: true, legacyHeaders: false, skip: (req) => !/^\/people\/[^/]+\/sites$/.test(req.path) }),
-            require('./http/people-sites').createPeopleSites({ db, sites: ctx.sites, takedowns: ctx.takedowns, config }));
+        app.use('/api/v1', rateLimit({ windowMs: 60_000, max: 240, standardHeaders: true, legacyHeaders: false, skip: (req) => !/^\/people\/[^/]+\/(?:spaces|sites)$/.test(req.path) }),
+            require('./http/people-sites').createPeopleSites({ db, sites: ctx.sites, spaces: ctx.spaces, takedowns: ctx.takedowns, config }));
         app.use('/api/v1', rateLimit({ windowMs: 60_000, max: 240, standardHeaders: true, legacyHeaders: false }), createApi(ctx));
         // 12-13 (PowerChat: "openvibe.space/preview/<id>/ answers 404 to the service token, so a script cannot look at a
         // preview before activating it"): a Bearer is read the API's way, and a service token needs space.deploy.create.

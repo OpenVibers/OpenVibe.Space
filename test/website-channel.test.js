@@ -30,8 +30,13 @@ const CHANNEL = {
 
 (async () => {
     const asked = [];
+    let alice;
     const live = http.createServer((req, res) => {
         asked.push(req.url);
+        if (req.url === `/api/streams/channel/by-subject/${alice.subject}`) {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            return res.end(JSON.stringify({ ...CHANNEL, channel: { ...CHANNEL.channel, subject_id: alice.subject, username: 'renamed_alice', display_name: 'Renamed_Alice' } }));
+        }
         const m = /^\/api\/streams\/channel\/([^/?]+)$/.exec(req.url);
         if (m && decodeURIComponent(m[1]) === 'alice') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(CHANNEL)); }
         res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":"Channel not found"}');
@@ -41,7 +46,7 @@ const CHANNEL = {
     const t = await boot({ env: { OV_LIVE_INTERNAL_URL: `http://127.0.0.1:${live.address().port}` } });
     const { csrfToken } = require('../server/auth/forms');
     const ORIGIN = 'https://openvibe.space';
-    const alice = t.user('alice');
+    alice = t.user('alice');
     const csrf = (u) => csrfToken(t.config, { subject: u.subject });
     const form = (u, path, fields) => t.api('POST', path, { session: u, form: { csrf: csrf(u), ...fields }, headers: { origin: ORIGIN } });
     const op = (u, slug, o, args) => t.api('POST', `/spaces/${slug}/preview`, { session: u, json: { op: o, args }, headers: { origin: ORIGIN, 'x-csrf-token': csrf(u) } });
@@ -60,8 +65,8 @@ const CHANNEL = {
         const r = await op(alice, slug, 'network.channel', {});
         assert.strictEqual(r.status, 200, r.text);
         const c = r.json().result;
-        assert.strictEqual(asked[0], '/api/streams/channel/alice', 'the maker\'s own channel');
-        assert.deepStrictEqual([c.username, c.name, c.followers, c.url, c.color], ['alice', 'Alice Streams', 1204, 'https://openvibe.live/@alice', '#e5254b']);
+        assert.strictEqual(asked[0], `/api/streams/channel/by-subject/${alice.subject}`, 'the maker\'s own channel');
+        assert.deepStrictEqual([c.username, c.name, c.followers, c.url, c.color], ['renamed_alice', 'Renamed_Alice', 1204, `https://openvibe.live/u/${alice.subject}`, '#e5254b']);
         assert.deepStrictEqual(c.live, { title: 'Building a lighthouse', viewers: 42, started_at: '2026-11-29T18:00:00.000Z', thumbnail: 'https://openvibe.media/t/live.jpg' });
         assert.strictEqual(c.recent_starts.length, 3);
         assert.deepStrictEqual(c.videos.map((v) => v.url), ['https://openvibe.video/watch?v=ABC123'], 'private recordings never reach a site');
@@ -73,8 +78,11 @@ const CHANNEL = {
 
     await check('another channel by name; no such channel is null; a bad name is refused; a minute\'s cache', async () => {
         const before = asked.length;
-        assert.strictEqual((await op(alice, slug, 'network.channel', {})).json().result.username, 'alice');
+        assert.strictEqual((await op(alice, slug, 'network.channel', {})).json().result.username, 'renamed_alice');
         assert.strictEqual(asked.length, before, 'cached');
+        assert.strictEqual((await op(alice, slug, 'network.channel', { username: 'alice' })).json().result.username, 'alice');
+        assert.strictEqual((await op(alice, slug, 'network.channel', { username: 'alice' })).json().result.username, 'alice');
+        assert.strictEqual(asked.length, before + 2, 'name lookups are not cached');
         assert.strictEqual((await op(alice, slug, 'network.channel', { username: 'nobody_here' })).json().result, null);
         const bad = await op(alice, slug, 'network.channel', { username: '../admin' });
         assert.strictEqual(bad.status, 422);

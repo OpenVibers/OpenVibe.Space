@@ -175,6 +175,13 @@ function sharedGate({ id, signedInAs = null, signInUrl = '/auth/login' }) {
     return page({ title: 'A space on OpenVibe.Space', description: 'A space shared with specific people on OpenVibe.Space.', path: '/spaces', robots: 'noindex,nofollow', body });
 }
 
+function authorOf(space) {
+    const label = space.owner_username ? `@${esc(space.owner_username)}` : 'the author';
+    return /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(space.owner_subject || '')
+        ? `<a href="https://openvibe.network/u/${esc(space.owner_subject)}">${label}</a>`
+        : label;
+}
+
 function spacePage({ viewer, space, owner, url, csrf, forkedFrom }) {
     const live = Boolean(space.site_id);
     const share = kit.share({ title: space.name, url: live && url ? url : null, text: space.description || '', kind: 'space', id: space.id });
@@ -188,7 +195,7 @@ function spacePage({ viewer, space, owner, url, csrf, forkedFrom }) {
   <p class="eyebrow">${live ? 'Space' : 'Draft space'}</p>
   <div class="sp-head">${kit.pageHead({ title: `${space.name}`, icon: 'home', back: { href: '/', label: 'Home' } })}<div class="sp-actions">${actions}</div></div>
   <p class="sp-lede">${esc(space.description || 'No description yet.')}</p>
-  <p class="sp-muted">by <a href="https://openvibe.network/@${esc(encodeURIComponent(space.owner_username))}">@${esc(space.owner_username)}</a>${forkedFrom ? ` · forked from <a href="/spaces/${esc(forkedFrom.slug)}">${esc(forkedFrom.name)}</a>` : ''}${space.forks ? ` · ${Number(space.forks)} fork${space.forks === 1 ? '' : 's'}` : ''}${live ? ` · <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>` : ''}</p>
+  <p class="sp-muted">by ${authorOf(space)}${forkedFrom ? ` · forked from <a href="/spaces/${esc(forkedFrom.slug)}">${esc(forkedFrom.name)}</a>` : ''}${space.forks ? ` · ${Number(space.forks)} fork${space.forks === 1 ? '' : 's'}` : ''}${live ? ` · <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>` : ''}</p>
   ${live ? `<div class="sp-frame"><iframe src="${esc(url)}" title="${esc(space.name)}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-by-user-activation"></iframe></div>`
         : `<p class="sp-flash">This space is a draft: only its maker can open it, in the editor.</p>`}
   <h2 class="ovk-titled sp-subtitle">${sectionIcon('members')}What it can do when you sign in</h2>
