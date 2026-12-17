@@ -67,7 +67,8 @@ function galleryPage({ viewer, spaces, templates, q, sort, csrf }) {
     });
     const list = spaces.length ? `<div class="sp-grid">${spaces.map((s) => card(s)).join('')}</div>`
         : kit.empty({ icon: 'grid', text: q ? `No published space matches “${q}”.` : 'Published spaces appear here. Start one from a template below and run it in the editor right away.', action: q ? { href: '/spaces', label: 'Clear search', icon: 'search' } : { href: makeHref, label: makeLabel, icon: 'plus' } });
-    const body = `${hero}
+    const lead = `<section class="sp-section sp-lead"><div class="sp-head"><div><h1>Make a space.</h1><p>A small app on your OpenVibe account: describe it and OpenVibe AI builds it, or start from a template.</p></div><a class="sp-btn" href="${makeHref}">${makeLabel}</a></div></section>`;
+    const body = `${lead}
 <section class="sp-section" aria-labelledby="sp-gallery">
   <div class="sp-head">
     <h2 id="sp-gallery" class="ovk-titled">${sectionIcon('members')}Spaces people made</h2>

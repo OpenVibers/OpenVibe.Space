@@ -268,3 +268,7 @@ body[data-page="spaces"] .page:has(.sp-editor) { padding-bottom: 0; }
 .sp-ed-travel .sp-btn[data-older],.sp-ed-travel .sp-btn[data-newer]{min-width:36px;font-size:16px;line-height:1}
 @keyframes sp-travel-in{from{opacity:0;transform:translateY(calc(-4px * var(--ov-move,1)))}}
 html[data-ov-motion="off"] .sp-ed-travel{animation:none}
+
+/* Task 89 (12-16): /spaces leads with the gallery and search; compact lead keeps Make a space secondary (#139, #1886, #2103). */
+.sp-lead .sp-head h1 { margin: 0 0 4px; font-size: clamp(1.7rem, 4vw, 2.4rem); letter-spacing: -.03em; }
+.sp-lead .sp-head p { max-width: 760px; }
