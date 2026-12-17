@@ -10,6 +10,8 @@ const assert = require('assert');
 const { boot, check, done, DASHBOARD } = require('./stageb/boot');
 
 const KEY = 'k'.repeat(32);
+const noSharedDrill = { LIVE_DRILL: '', MEDIA_DRILL: '', COMMUNITY_DRILL: '', EVENTS_DRILL: '' };
+const TENANT = 'anything.openvibe.website';
 
 /** A spy in place of the module's HTTP send: records every pingSoon batch (the repo's test pattern). */
 function makeSpy() {
@@ -27,7 +29,7 @@ function makeSpy() {
 }
 
 (async () => {
-    const off = await boot();
+    const off = await boot({ env: { ...noSharedDrill, INDEXNOW_KEY: '' } });
     await check('without a key IndexNow is off: no key route and nothing sent', async () => {
         assert.strictEqual(off.ctx.indexnow.enabled, false);
         const res = await off.get(DASHBOARD, `/${KEY}.txt`);
@@ -35,21 +37,40 @@ function makeSpy() {
     });
     await off.close();
 
-    const on = await boot({ env: { INDEXNOW_KEY: KEY } });
-    await check('with a key the key file answers text/plain with the key (dashboard and tenant hosts)', async () => {
+    const silent = await boot({ env: { ...noSharedDrill, INDEXNOW_KEY: KEY } });
+    await check('test mode does not serve a configured key without an injected transport', async () => {
+        assert.strictEqual(silent.ctx.indexnow.enabled, false);
+        for (const host of [DASHBOARD, TENANT]) {
+            assert.strictEqual((await silent.get(host, `/${KEY}.txt`)).status, 404);
+        }
+    });
+    await silent.close();
+
+    // Exercise the real production key routes without permitting outbound transport.
+    const attempts = [];
+    const fetchImpl = async (url) => {
+        attempts.push(String(url));
+        throw new Error('No outbound requests expected while serving an IndexNow key file');
+    };
+    const on = await boot({ env: { ...noSharedDrill, NODE_ENV: 'production', INDEXNOW_KEY: KEY }, fetchImpl });
+    await check('production GET and HEAD serve the text key on the dashboard and tenant without pings', async () => {
         assert.strictEqual(on.ctx.indexnow.enabled, true);
-        const dash = await on.get(DASHBOARD, `/${KEY}.txt`);
-        assert.strictEqual(dash.status, 200, dash.text);
-        assert.match(dash.headers['content-type'], /text\/plain/);
-        assert.strictEqual(dash.text, KEY);
-        const tenant = await on.get('anything.openvibe.website', `/${KEY}.txt`);
-        assert.strictEqual(tenant.status, 200, tenant.text);
-        assert.strictEqual(tenant.text, KEY);
+        for (const host of [DASHBOARD, TENANT]) {
+            const get = await on.get(host, `/${KEY}.txt`);
+            assert.strictEqual(get.status, 200, get.text);
+            assert.match(get.headers['content-type'], /text\/plain/);
+            assert.strictEqual(get.text, KEY);
+            const head = await on.get(host, `/${KEY}.txt`, { method: 'HEAD' });
+            assert.strictEqual(head.status, 200);
+            assert.match(head.headers['content-type'], /text\/plain/);
+            assert.strictEqual(head.text, '');
+        }
+        assert.deepStrictEqual(attempts, []);
     });
     await on.close();
 
     const s = makeSpy();
-    const t = await boot({ indexnow: s.module });
+    const t = await boot({ indexnow: s.module, env: { ...noSharedDrill, INDEXNOW_KEY: '' } });
     const alice = t.user('alice', { display_name: 'Alice' });
     const project = await t.project(alice, 'Widgets');
     const site = await t.site(alice, project.id, 'widgets');
