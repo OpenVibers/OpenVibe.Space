@@ -212,13 +212,14 @@ async function createApp(opts = {}) {
 
     // /updates: what shipped on OpenVibe.Space, the shared update log every OpenVibe site has (it pointed at the
     // community's log, which lists the community's changes, not this site's).
-    // The agent layer (openvibe-shared/agent-layer): /.well-known/agent.json and the Markdown twins of the
-    // public pages. Only the manifest and a twin request reach it — the layer renders every page signed out,
-    // and the site's own routes answer every browser.
+    // The agent layer (openvibe-shared/agent-layer): /.well-known/agent.json and mcp.json, and the Markdown twins
+    // of the public pages. Only the manifest/MCP paths and a twin request reach it — the layer renders every page
+    // signed out, and the site's own routes answer every browser.
     {
         app.use((req, res, next) => {
-            if (req.path === '/.well-known/agent.json') return agentRouter(req, res, next);
             const p = String(req.path || '');
+            const agentPath = p === '/.well-known/agent.json' || p === '/.well-known/mcp.json' || p === '/.well-known/mcp';
+            if (agentPath) return agentRouter(req, res, next);
             if (p.endsWith('.md') || (req.query && req.query.format === 'markdown')
                 || req.accepts(['html', 'text/markdown']) === 'text/markdown') return agentRouter(req, res, next);
             return next();
@@ -256,8 +257,13 @@ async function createApp(opts = {}) {
     // Written by openvibe-shared/seo from server/discovery.js; the sitemap is / alone.
     app.get('/robots.txt', (_req, res) => res.type('text/plain').set('Cache-Control', cache.htmlHeaders({ maxAge: 3600 }))
         .send(seo.robotsTxt({ sitemaps: [`${config.baseUrl}/sitemap.xml`], disallow: discovery.ROBOTS_DISALLOW })));
-    app.get('/llms.txt', (_req, res) => res.type('text/plain').set('Cache-Control', cache.htmlHeaders({ maxAge: 3600 }))
-        .send(seo.llmsTxt({ name: SITE_NAME, markdown: true, base: config.baseUrl, summary: discovery.SUMMARY, details: discovery.SUMMARY, sections: discovery.llmsSections(), optional: discovery.llmsOptional() })));
+    app.get('/llms.txt', (_req, res) => {
+        const llms = seo.llmsTxt({ name: SITE_NAME, markdown: true, base: config.baseUrl, summary: discovery.SUMMARY, details: discovery.SUMMARY, sections: discovery.llmsSections(), optional: discovery.llmsOptional() });
+        const body = llms.includes('\n## Optional\n')
+            ? llms.replace('\n## Optional\n', `\n${discovery.commandLine()}\n\n## Optional\n`)
+            : `${llms}\n${discovery.commandLine()}`;
+        res.type('text/plain').set('Cache-Control', cache.htmlHeaders({ maxAge: 3600 })).send(body);
+    });
     app.get('/llms-full.txt', wrap(async (_req, res) => res.type('text/plain').set('Cache-Control', cache.htmlHeaders({ maxAge: 3600 }))
         .send(seo.llmsFull({ site: SITE_NAME, summary: discovery.SUMMARY, base: config.baseUrl, sections: await discovery.llmsFullSections(), maxBytes: 512 * 1024 }))));
     app.get('/sitemap.xml', async (_req, res) => {
