@@ -90,7 +90,8 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
     const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
     const iso = (ms) => new Date(Number(ms)).toISOString();
     const itemOut = (r, person) => ({
-        id: String(r.id), value: parse(r.value), author: { username: r.author_username, display_name: r.author_name || r.author_username },
+        id: String(r.id), value: parse(r.value), author: { username: r.author_username, display_name: r.author_name || r.author_username,
+            subject: /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(r.author_subject || '') ? r.author_subject : null },
         created_at: iso(r.created_at), updated_at: iso(r.updated_at || r.created_at), mine: Boolean(person && r.author_subject === person.subject),
     });
     const need = (ctx, cap) => {

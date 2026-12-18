@@ -9,6 +9,8 @@
  */
 const assert = require('assert');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { boot, check, done } = require('./stageb/boot');
 
 const ORIGIN = 'https://openvibe.space';
@@ -245,6 +247,11 @@ function fakeAi() {
         assert.strictEqual(added.headers['access-control-allow-origin'], url);
         const pub = await t.api('GET', `/api/v1/apps/${space.id}/items/notes`, { headers: { origin: url } });
         assert.deepStrictEqual(pub.json().items.map((i) => [i.author.username, i.value.text]), [['bob', 'hi from bob'], ['alice', 'first!']]);
+        assert.deepStrictEqual(pub.json().items.map((i) => i.author.subject), [bob.subject, alice.subject], 'authors carry their subject so avatars can use /avatar/u/<subject> (audit B)');
+        for (const f of ['templates/spaces/guestbook.html', 'templates/spaces/site-event.html', 'seeds/official-spaces/event.html']) {
+            const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+            assert.ok(src.includes('/avatar/u/') && src.includes('author.subject'), `${f} builds avatars by subject first, username only as fallback (audit B)`);
+        }
         assert.strictEqual((await run('items.add', { collection: 'notes', value: 1 }, null)).json().error.code, 'auth.required');
         assert.strictEqual((await run('items.list', { collection: 'notes' }, null, 'https://evil.example')).status, 403, 'only the space\'s own page');
         const alicesNote = pub.json().items.find((i) => i.author.username === 'alice');
