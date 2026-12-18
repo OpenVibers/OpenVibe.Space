@@ -98,7 +98,7 @@
     else if (mine) act.append(el('span', { className: 'muted', textContent: 'You\'re on the list. See you there!' }));
     else { const b = el('button', { className: 'btn', type: 'button', textContent: 'I\'m coming' }); b.onclick = async () => { b.disabled = true; try { await OV.items.add('rsvps', { at: Date.now() }); await load(); } catch (e) { b.disabled = false; $('#count').textContent = e.message; } }; act.append(b); }
     $('#faces').replaceChildren(...going.slice(0, 60).map((r) => {
-      const img = el('img', { alt: '', loading: 'lazy', src: 'https://openvibe.network/avatar/' + encodeURIComponent(r.author.username) });
+      const img = el('img', { alt: '', loading: 'lazy', src: /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(r.author.subject || '') ? 'https://openvibe.network/avatar/u/' + r.author.subject : 'https://openvibe.network/avatar/' + encodeURIComponent(r.author.username) });
       img.onerror = () => img.removeAttribute('src');
       return el('li', {}, img, r.author.display_name);
     }));

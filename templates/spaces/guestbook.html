@@ -75,7 +75,7 @@
       list.replaceChildren();
       if (!notes.length) { list.append(el('li', { className: 'empty', style: 'display:block', textContent: 'No notes yet. Be the first to sign!' })); return; }
       for (const n of notes) {
-        const img = el('img', { alt: '', loading: 'lazy', src: 'https://openvibe.network/avatar/' + encodeURIComponent(n.author.username) });
+        const img = el('img', { alt: '', loading: 'lazy', src: /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(n.author.subject || '') ? 'https://openvibe.network/avatar/u/' + n.author.subject : 'https://openvibe.network/avatar/' + encodeURIComponent(n.author.username) });
         img.onerror = () => { img.removeAttribute('src'); };
         list.append(el('li', {}, img, el('div', {},
           el('div', { className: 'who' }, n.author.display_name, el('span', { className: 'when', textContent: ago(n.created_at) })),
