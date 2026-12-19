@@ -152,7 +152,7 @@ Static uploads are validated before storage; tenant content runs on a separate r
 AGPL-3.0-only. See [LICENSE](LICENSE).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.476.0
+- openvibe-contracts: v0.477.0
 - openvibe-sdk: v0.226.0
 - openvibe-shared: v4.468.0
 <!-- versions:end -->
