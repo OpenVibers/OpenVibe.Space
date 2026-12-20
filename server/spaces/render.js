@@ -100,7 +100,7 @@ function galleryPage({ viewer, spaces, templates, q, sort, csrf }) {
   </div>
   <p class="sp-note">Spaces are plain HTML, CSS and JavaScript with the space SDK (<code>/_openvibe/sdk.js</code>). The AI builder, the editor and the preview work for everyone signed in. Publishing a space at its own address opens together with OpenVibe.Space's public hosting.</p>
 </section>`;
-    return page({ title: 'Spaces', description: 'Make a space: a small app on your OpenVibe account, built by OpenVibe AI or from a template, with sign-in, shared lists, private storage and AI.', path: '/spaces', showcase: true, styles: ['kit.css'], body });
+    return page({ title: 'Spaces: Web Apps People Made with AI', description: 'Make a space: a small app on your OpenVibe account, built by OpenVibe AI or from a template, with sign-in, shared lists, private storage and AI.', path: '/spaces', showcase: true, styles: ['kit.css'], body });
 }
 
 /**
@@ -209,7 +209,7 @@ function spacePage({ viewer, space, owner, url, csrf, forkedFrom }) {
   ${capList(caps(space)) || '<p class="sp-muted">Nothing: it does not use your account.</p>'}
 </div>`;
     return page({
-        title: space.name, description: space.description || `${space.name}: a space on OpenVibe.Space by ${ownerLabel(space)}.`, path: `/spaces/${space.slug}`,
+        title: `${space.name} — Made with AI on OpenVibe`, description: space.description || (live ? `${space.name}: a web app people made with OpenVibe AI, by ${ownerLabel(space)}. Open it live in your browser.` : `${space.name}: a space on OpenVibe.Space by ${ownerLabel(space)}.`), path: `/spaces/${space.slug}`,
         styles: ['kit.css'], robots: live && space.visibility === 'public' ? 'index,follow' : 'noindex,nofollow', body,
         jsonLd: live ? { '@context': 'https://schema.org', '@type': 'WebApplication', name: space.name, url, description: space.description || undefined, applicationCategory: 'WebApplication', author: { '@type': 'Person', name: ownerLabel(space) } } : undefined,
     });
