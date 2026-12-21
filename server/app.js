@@ -283,6 +283,7 @@ async function createApp(opts = {}) {
         const { spaces: rows = [] } = spaces ? await spaces.galleryFeed({ limit: 50 }) : {};
         const items = rows.slice(0, 50).map((s) => {
             const published = Number.isFinite(Number(s.published_at)) ? new Date(Number(s.published_at)).toISOString() : undefined;
+            const modified = Number.isFinite(Number(s.updated_at)) ? new Date(Number(s.updated_at)).toISOString() : undefined;
             const description = String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 500)
                 || `A space by ${s.owner_name || s.owner_username || 'someone'} on OpenVibe.Space.`;
             const author = s.owner_name || s.owner_username || 'OpenVibe.Space';
@@ -292,7 +293,8 @@ async function createApp(opts = {}) {
                 guid: `urn:openvibe.space:${s.id}`,
                 description,
                 published,
-                updated: published,
+                // JSON Feed reports the actual modification time; RSS/Atom keep their existing published-only clock/output.
+                updated: format === 'json' ? (modified || published) : published,
                 author: format === 'rss' ? 'noreply@openvibe.space' : String(author),
             };
         });

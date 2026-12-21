@@ -107,6 +107,38 @@ const ORIGIN = 'https://openvibe.space';
             const llms = (await t.api('GET', '/llms.txt')).text;
             assert.ok(llms.includes('- [Feeds](https://openvibe.space/feed.xml): RSS, Atom (https://openvibe.space/feed.atom) and JSON Feed (https://openvibe.space/feed.json) for the newest public spaces'), llms);
         });
+        await check('editing a published space updates JSON date_modified and ETag while preserving id, url, publication date and RSS/Atom output', async () => {
+            const beforeJson = await t.api('GET', '/feed.json');
+            const beforeFeed = JSON.parse(beforeJson.text);
+            const beforeItem = beforeFeed.items.find((it) => it.id === `urn:openvibe.space:${secondId}`);
+            assert.ok(beforeItem);
+            assert.strictEqual(beforeItem.date_modified, beforeItem.date_published);
+            const beforeRss = await t.api('GET', '/feed.xml');
+            const beforeAtom = await t.api('GET', '/feed.atom');
+
+            t.clock.advance(120_000);
+            const changed = await edit(bob, 'PUT', `/spaces/${second}/files`, { files: [{ path: 'index.html', content: '<!doctype html><title>Quick polls edited</title>' }] });
+            assert.strictEqual(changed.status, 200, changed.text);
+
+            const afterJson = await t.api('GET', '/feed.json');
+            const afterFeed = JSON.parse(afterJson.text);
+            const afterItem = afterFeed.items.find((it) => it.id === `urn:openvibe.space:${secondId}`);
+            assert.ok(afterItem);
+            assert.strictEqual(afterItem.id, beforeItem.id);
+            assert.strictEqual(afterItem.url, beforeItem.url);
+            assert.strictEqual(afterItem.date_published, beforeItem.date_published);
+            assert.ok(Date.parse(afterItem.date_modified) > Date.parse(beforeItem.date_modified), 'date_modified is the actual edit time');
+            assert.strictEqual(afterItem.title, beforeItem.title);
+            assert.strictEqual(afterItem.content_text, beforeItem.content_text);
+            assert.notStrictEqual(afterJson.headers.etag, beforeJson.headers.etag, 'the JSON Feed ETag changes with the edit');
+
+            const afterRss = await t.api('GET', '/feed.xml');
+            const afterAtom = await t.api('GET', '/feed.atom');
+            assert.strictEqual(afterRss.text, beforeRss.text, 'RSS output is unchanged by the JSON Feed fix');
+            assert.strictEqual(afterAtom.text, beforeAtom.text, 'Atom output is unchanged by the JSON Feed fix');
+            assert.strictEqual(afterRss.headers.etag, beforeRss.headers.etag);
+            assert.strictEqual(afterAtom.headers.etag, beforeAtom.headers.etag);
+        });
     } finally {
         await t.close();
     }

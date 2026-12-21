@@ -645,7 +645,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
         const last = rows.length > take ? rows[take - 1] : null;
         return { spaces: visible.map((r) => ({ id: r.id, slug: r.slug, name: r.name, description: r.description,
             url: urlOf(r), owner_name: r.owner_name, owner_username: r.owner_username,
-            published_at: Number(r.published_at) })), next_cursor: last ? `${last.published_at}:${last.id}` : null };
+            published_at: Number(r.published_at), updated_at: Number(r.updated_at) })), next_cursor: last ? `${last.published_at}:${last.id}` : null };
     }
     async function peopleFeed(subject, { before = null, limit = 20 } = {}) {
         if (!/^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(subject)) throw new ApiError(404, 'space.person_not_found', 'No such person');
