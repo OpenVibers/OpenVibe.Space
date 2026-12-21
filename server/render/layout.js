@@ -130,7 +130,7 @@ function renderPage(o) {
     const canonical = abs(o.canonicalPath || '/');
     const nav = navbarInit(o);
     const foot = footerInit(o);
-    const feedLinks = seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', title: `${SITE_NAME}: newest public spaces` });
+    const feedLinks = seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', json: '/feed.json', title: `${SITE_NAME}: newest public spaces` });
     const image = o.ogImage || DEFAULT_OG_IMAGE;
 
     // shell.page writes the document, the SEO head and ai-summary, the theme-loader, navbar.js/footer.js
