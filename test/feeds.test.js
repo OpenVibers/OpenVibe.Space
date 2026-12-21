@@ -107,37 +107,77 @@ const ORIGIN = 'https://openvibe.space';
             const llms = (await t.api('GET', '/llms.txt')).text;
             assert.ok(llms.includes('- [Feeds](https://openvibe.space/feed.xml): RSS, Atom (https://openvibe.space/feed.atom) and JSON Feed (https://openvibe.space/feed.json) for the newest public spaces'), llms);
         });
-        await check('editing a published space updates JSON date_modified and ETag while preserving id, url, publication date and RSS/Atom output', async () => {
-            const beforeJson = await t.api('GET', '/feed.json');
-            const beforeFeed = JSON.parse(beforeJson.text);
-            const beforeItem = beforeFeed.items.find((it) => it.id === `urn:openvibe.space:${secondId}`);
-            assert.ok(beforeItem);
-            assert.strictEqual(beforeItem.date_modified, beforeItem.date_published);
-            const beforeRss = await t.api('GET', '/feed.xml');
-            const beforeAtom = await t.api('GET', '/feed.atom');
+        await check('draft edits and private settings leave the feeds alone; public metadata edits update them; activated publishes preserve identity', async () => {
+            const feedState = async () => {
+                const json = await t.api('GET', '/feed.json');
+                const rss = await t.api('GET', '/feed.xml');
+                const atom = await t.api('GET', '/feed.atom');
+                const item = JSON.parse(json.text).items.find((it) => it.id === `urn:openvibe.space:${secondId}`);
+                assert.ok(item);
+                return { json, rss, atom, item };
+            };
+            const start = await feedState();
+            assert.strictEqual(start.item.id, `urn:openvibe.space:${secondId}`);
+            assert.strictEqual(start.item.url, `https://openvibe.space/spaces/${second}`);
+            assert.strictEqual(start.item.title, 'Quick polls');
+            assert.strictEqual(start.item.content_text, 'Small polls for friends.');
+            assert.ok(start.item.date_published);
+            assert.strictEqual(Object.hasOwn(start.item, 'date_modified'), false);
 
+            // A draft file save updates the editor row but not the live feed or ETags.
             t.clock.advance(120_000);
-            const changed = await edit(bob, 'PUT', `/spaces/${second}/files`, { files: [{ path: 'index.html', content: '<!doctype html><title>Quick polls edited</title>' }] });
-            assert.strictEqual(changed.status, 200, changed.text);
+            const draft = await edit(bob, 'PUT', `/spaces/${second}/files`, { files: [{ path: 'index.html', content: '<!doctype html><title>Quick polls draft</title>' }] });
+            assert.strictEqual(draft.status, 200, draft.text);
+            const afterDraft = await feedState();
+            assert.strictEqual(afterDraft.json.text, start.json.text, 'a draft file save leaves the JSON Feed unchanged');
+            assert.strictEqual(afterDraft.json.headers.etag, start.json.headers.etag);
+            assert.strictEqual(afterDraft.rss.text, start.rss.text);
+            assert.strictEqual(afterDraft.atom.text, start.atom.text);
 
-            const afterJson = await t.api('GET', '/feed.json');
-            const afterFeed = JSON.parse(afterJson.text);
-            const afterItem = afterFeed.items.find((it) => it.id === `urn:openvibe.space:${secondId}`);
-            assert.ok(afterItem);
-            assert.strictEqual(afterItem.id, beforeItem.id);
-            assert.strictEqual(afterItem.url, beforeItem.url);
-            assert.strictEqual(afterItem.date_published, beforeItem.date_published);
-            assert.ok(Date.parse(afterItem.date_modified) > Date.parse(beforeItem.date_modified), 'date_modified is the actual edit time');
-            assert.strictEqual(afterItem.title, beforeItem.title);
-            assert.strictEqual(afterItem.content_text, beforeItem.content_text);
-            assert.notStrictEqual(afterJson.headers.etag, beforeJson.headers.etag, 'the JSON Feed ETag changes with the edit');
+            // Private settings (instructions/embed) update the editor row only: feeds stay byte-identical.
+            t.clock.advance(120_000);
+            const privateEdit = await edit(bob, 'PUT', `/spaces/${second}/settings`, { instructions: 'A private editor note', embeddable: true, agent_review: true });
+            assert.strictEqual(privateEdit.status, 200, privateEdit.text);
+            const afterPrivate = await feedState();
+            assert.strictEqual(afterPrivate.json.text, start.json.text, 'private settings leave the JSON Feed unchanged');
+            assert.strictEqual(afterPrivate.json.headers.etag, start.json.headers.etag);
+            assert.strictEqual(afterPrivate.rss.text, start.rss.text);
+            assert.strictEqual(afterPrivate.atom.text, start.atom.text);
 
-            const afterRss = await t.api('GET', '/feed.xml');
-            const afterAtom = await t.api('GET', '/feed.atom');
-            assert.strictEqual(afterRss.text, beforeRss.text, 'RSS output is unchanged by the JSON Feed fix');
-            assert.strictEqual(afterAtom.text, beforeAtom.text, 'Atom output is unchanged by the JSON Feed fix');
-            assert.strictEqual(afterRss.headers.etag, beforeRss.headers.etag);
-            assert.strictEqual(afterAtom.headers.etag, beforeAtom.headers.etag);
+            // Public metadata (name/description) changes the feed entry and ETag, preserving id, URL and first-published date.
+            t.clock.advance(120_000);
+            const publicEdit = await edit(bob, 'PUT', `/spaces/${second}/settings`, { name: 'Quick polls renamed', description: 'Renamed polls for friends.' });
+            assert.strictEqual(publicEdit.status, 200, publicEdit.text);
+            const afterPublic = await feedState();
+            assert.strictEqual(afterPublic.item.id, start.item.id);
+            assert.strictEqual(afterPublic.item.url, start.item.url);
+            assert.strictEqual(afterPublic.item.date_published, start.item.date_published);
+            assert.strictEqual(Object.hasOwn(afterPublic.item, 'date_modified'), false);
+            assert.strictEqual(afterPublic.item.title, 'Quick polls renamed');
+            assert.strictEqual(afterPublic.item.content_text, 'Renamed polls for friends.');
+            assert.notStrictEqual(afterPublic.json.headers.etag, start.json.headers.etag, 'the JSON Feed ETag changes with public metadata');
+            assert.ok(afterPublic.rss.text.includes('Quick polls renamed') && afterPublic.rss.text.includes(`https://openvibe.space/spaces/${second}`));
+            assert.ok(afterPublic.atom.text.includes('Quick polls renamed') && afterPublic.atom.text.includes(`https://openvibe.space/spaces/${second}`));
+            assert.notStrictEqual(afterPublic.rss.headers.etag, start.rss.headers.etag);
+            assert.notStrictEqual(afterPublic.atom.headers.etag, start.atom.headers.etag);
+
+            // Activating the pending draft publishes the new live files; identity, metadata date and RSS/Atom bytes stay put.
+            t.clock.advance(120_000);
+            const pub = await edit(bob, 'POST', `/spaces/${second}/publish`);
+            assert.strictEqual(pub.status, 200, pub.text);
+            const afterPublish = await feedState();
+            assert.strictEqual(afterPublish.item.id, start.item.id);
+            assert.strictEqual(afterPublish.item.url, start.item.url);
+            assert.strictEqual(afterPublish.item.date_published, start.item.date_published);
+            assert.strictEqual(Object.hasOwn(afterPublish.item, 'date_modified'), false);
+            assert.strictEqual(afterPublish.item.title, 'Quick polls renamed');
+            assert.strictEqual(afterPublish.item.content_text, 'Renamed polls for friends.');
+            assert.strictEqual(afterPublish.json.text, afterPublic.json.text, 'an activated publish without metadata changes leaves the JSON Feed unchanged');
+            assert.strictEqual(afterPublish.json.headers.etag, afterPublic.json.headers.etag);
+            assert.strictEqual(afterPublish.rss.text, afterPublic.rss.text, 'RSS behavior is preserved across activation');
+            assert.strictEqual(afterPublish.atom.text, afterPublic.atom.text, 'Atom behavior is preserved across activation');
+            assert.strictEqual(afterPublish.rss.headers.etag, afterPublic.rss.headers.etag);
+            assert.strictEqual(afterPublish.atom.headers.etag, afterPublic.atom.headers.etag);
         });
     } finally {
         await t.close();
