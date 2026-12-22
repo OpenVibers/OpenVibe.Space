@@ -330,7 +330,7 @@ function createSpacesPages(ctx) {
         }
         const { space, owner } = loaded;
         const forkedFrom = space.forked_from ? await spaces.get(space.forked_from) : null;
-        html(res, 200, render.spacePage({ viewer: signedIn(req) ? req.viewer : null, space, owner, url: spaces.urlOf(space), csrf: csrfOf(req), forkedFrom: forkedFrom && forkedFrom.site_id ? forkedFrom : null }));
+        html(res, 200, render.spacePage({ viewer: signedIn(req) ? req.viewer : null, space, owner, url: spaces.urlOf(space), csrf: csrfOf(req), forkedFrom: forkedFrom && forkedFrom.site_id ? forkedFrom : null, canFork: spaces.canFork(req.viewer, space) }));
     }));
 
     router.get('/spaces/:slug/edit', view(async (req, res) => {

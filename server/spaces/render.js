@@ -189,13 +189,14 @@ function authorOf(space) {
         : label;
 }
 
-function spacePage({ viewer, space, owner, url, csrf, forkedFrom }) {
+function spacePage({ viewer, space, owner, url, csrf, forkedFrom, canFork = Boolean(space.site_id) || owner }) {
     const live = Boolean(space.site_id);
     const share = kit.share({ title: space.name, url: live && url ? url : null, text: space.description || '', kind: 'space', id: space.id });
     const actions = [
         live ? `<a class="sp-btn" href="${esc(url)}" rel="noopener"><i class="ovg-fill" data-ov-icon="open" aria-hidden="true"></i> Open</a>` : '', share,
         owner ? `<a class="sp-btn ${live ? 'sp-btn-quiet' : ''}" href="/spaces/${esc(space.slug)}/edit"><i class="ovg-fill" data-ov-icon="pencil" aria-hidden="true"></i> Edit</a>` : '',
-        viewer ? `<form method="post" action="/spaces/${esc(space.slug)}/fork"><input type="hidden" name="csrf" value="${esc(csrf)}"><button class="sp-btn sp-btn-quiet"><i class="ovg-fill" data-ov-icon="branch" aria-hidden="true"></i> Fork</button></form>`
+        // Only a published space, or the maker's own draft, can be forked (spaces.canFork).
+        !canFork ? '' : viewer ? `<form method="post" action="/spaces/${esc(space.slug)}/fork"><input type="hidden" name="csrf" value="${esc(csrf)}"><button class="sp-btn sp-btn-quiet"><i class="ovg-fill" data-ov-icon="branch" aria-hidden="true"></i> Fork</button></form>`
             : `<a class="sp-btn sp-btn-quiet" href="${signInHref(`/spaces/${space.slug}`)}"><i class="ovg-fill" data-ov-icon="branch" aria-hidden="true"></i> Sign in to fork</a>`,
     ].join('');
     const body = `<div class="sp-wrap">

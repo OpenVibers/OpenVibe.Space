@@ -437,7 +437,14 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
         return await get(space.id);
     }
 
+    /**
+     * A fork copies what its maker published, with a trail back to it. A draft someone was shown for review (Specific
+     * people, or Everyone with the link) is theirs to look at, not to copy: only its maker forks it before it is published.
+     */
+    const canFork = (viewer, space) => Boolean(space && (space.site_id || isOwner(viewer, space)));
+
     async function fork(viewer, space) {
+        if (!canFork(viewer, space)) throw new ApiError(403, 'space.fork_unpublished', 'this space is a draft: you can fork it once its maker publishes it');
         const copy = await create(viewer, {
             name: `${space.name}`.slice(0, 33) + ' (fork)', description: space.description, instructions: space.instructions,
             capabilities: capsOf(space.capabilities), files: await files(space), template: space.template, forked_from: space.id,
@@ -666,7 +673,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     async function mine(viewer) { return await q.mine.all(personOf(viewer).subject); }
 
     return {
-        CAPABILITIES, isSpaceId, get, getBySlug, forSite, load, isOwner, files, create, saveFiles, updateSettings, fork, versions, restoreVersion, versionFiles,
+        CAPABILITIES, isSpaceId, get, getBySlug, forSite, load, isOwner, files, create, saveFiles, updateSettings, canFork, fork, versions, restoreVersion, versionFiles,
         proposeFiles, proposals, applyProposal, discardProposal,
         startBuild, finishBuild, failBuild, spend, used, canPublish, publish, unpublish, publishedFiles, remove, gallery, galleryFeed, peopleFeed, mine, hostnameOf, urlOf,
         personOf, capsOf, checkFiles, DAY, spacesProject,
