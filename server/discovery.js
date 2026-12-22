@@ -38,7 +38,7 @@ function llmsSections() {
     const u = config.baseUrl;
     return [
         { title: 'This site', links: [
-            { title: 'Home', url: `${u}/`, note: 'spaces and static hosting' },
+            { title: 'Home', url: `${u}/`, note: 'make a web app with AI from a description or template, in your browser; static hosting with immutable deploys and rollback (staff until the public launch)' },
             { title: 'Spaces', url: `${u}/spaces`, html: true, note: 'the gallery of published spaces and the templates' },
             { title: 'Make a space', url: `${u}/spaces/new`, html: true, note: 'describe it to the AI builder, or start from a template (sign-in required)' },
         ] },

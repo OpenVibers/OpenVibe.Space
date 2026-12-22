@@ -67,7 +67,7 @@ async function check(name, fn) {
             const r = await fetch(`${base}/`);
             assert.strictEqual(r.status, 200);
             const html = await r.text();
-            assert.match(html, /<title>OpenVibe\.Space — spaces and static hosting<\/title>/);
+            assert.match(html, /<title>Make a Web App with AI, No Code Needed · OpenVibe\.Space<\/title>/);
             assert.match(html, /<h1>Make a space\. An app on your OpenVibe account\.<\/h1>/);
             assert.doesNotMatch(html, /Looking for the forum\?/);
         });

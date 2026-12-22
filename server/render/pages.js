@@ -21,7 +21,7 @@ const FORUM_LABEL = FORUM_URL.replace(/^https?:\/\//, '');
 const SERVICES_URL = 'https://openvibe.services/';
 const TEMPLATES = require('../spaces/templates').list();
 
-const HOME_DESCRIPTION = 'Make an app on your OpenVibe account: describe it and OpenVibe AI builds it, or start from a template. Sign-in, shared data and AI are built in.';
+const HOME_DESCRIPTION = 'Make your own web app with AI: describe it and OpenVibe AI builds it in your browser, or start from a template. Sign-in, shared data and AI built in.';
 /** The home's questions: shown on the page and given to search engines as FAQPage data (the same text). */
 const HOME_FAQ = [
     { q: 'What is a space?', a: 'A small app on your OpenVibe account: a page with your own code that signs visitors in with OpenVibe, keeps shared lists and each visitor\'s private data, can call OpenVibe AI, and can run server functions.' },
@@ -163,6 +163,7 @@ curl -X POST "https://openvibe.space/api/v1/uploads/$UPLOAD/finish" -H "Authoriz
     const site = String(config.publicUrl || config.baseUrl || 'https://openvibe.space').replace(/\/+$/, '');
     return renderPage({
         canonicalPath: '/', active: 'home', styles: ['kit.css', sc.STYLESHEET], body, description: HOME_DESCRIPTION,
+        title: 'Make a Web App with AI, No Code Needed',
         agentLayer: true, llms: '/llms.txt',
         // The rule that shows the picked part of the home's pick block: one per part, written for this page.
         jsonLd: [

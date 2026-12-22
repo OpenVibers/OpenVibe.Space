@@ -25,7 +25,7 @@ function escapeHtml(s) {
 
 const SITE_NAME = 'OpenVibe.Space';
 const NETWORK_URL = 'https://openvibe.network';
-const DEFAULT_DESCRIPTION = 'OpenVibe.Space: apps on your OpenVibe account, built with OpenVibe AI or from a template, and static hosting with immutable deploys and rollback.';
+const DEFAULT_DESCRIPTION = 'OpenVibe.Space — make a web app with AI in your browser, plus static hosting with immutable deploys, previews and rollback.';
 // The site's content-hashed share card (openvibe-shared/social), served from this site's own /shared copy.
 const DEFAULT_OG_IMAGE = `${config.baseUrl}${social.url('space')}`;
 
