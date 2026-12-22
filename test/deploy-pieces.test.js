@@ -10,6 +10,8 @@ const fs = require('fs');
 const path = require('path');
 const { boot, check, done } = require('./stageb/boot');
 const { csrfToken } = require('../server/auth/forms');
+const { createUploads, LEASE_MS } = require('../server/domain/uploads');
+const { reuseDone } = require('../public/js/deploy-receipt');
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const MiB = 1048576;
@@ -197,6 +199,141 @@ function multipart(files) {
         const after = (await t.api('GET', `/api/v1/uploads/${id}`, { as: alice })).json().upload;
         assert.strictEqual(after.state, 'done');
         assert.strictEqual(after.failure, null);
+    });
+
+    // A second Space process on the same database (two run side by side during a release, or a restart while the old
+    // one drains): its own memory knows nothing of the first one's publish; only the row does.
+    const quiet = { log() {}, info() {}, warn() {}, error() {} };
+    const realCreate = t.ctx.deploys.create;
+    const other = () => createUploads({ store: t.ctx.store, config: t.ctx.config, deploys: { ...t.ctx.deploys, create: realCreate }, sites: t.ctx.sites, blobs: t.ctx.blobs, log: quiet });
+    const deploysOf = async () => (await t.ctx.store.db.prepare(`SELECT COUNT(*)::int AS n FROM space_deploys WHERE site_id = ? AND state = 'ready'`).get(site.id)).n;
+    /** Begin an upload of one page and send it; -> its id. */
+    async function sent(text) {
+        const page = Buffer.from(text);
+        const r = await t.api('POST', `/api/v1/sites/${site.id}/deploys`, { as: alice, json: { activate: true, files: [{ path: 'index.html', sha256: sha(page), size: page.length }] } });
+        assert.strictEqual(r.status, 202, r.text);
+        const id = r.json().upload.id;
+        const put = await t.api('PUT', `/api/v1/uploads/${id}/files/${sha(page)}`, { as: alice, body: page, headers: { 'content-type': 'application/octet-stream' } });
+        assert.strictEqual(put.status, 200, put.text);
+        return id;
+    }
+    /** Hold this process's publish inside deploys.create: `before` stops it before the deploy, `after` once it committed. */
+    function hold(where) {
+        let release; let entered; let viewer = null; let created = null;
+        const held = new Promise((r) => { release = r; });
+        const inside = new Promise((r) => { entered = r; });
+        t.ctx.deploys.create = async (v, ...rest) => {
+            viewer = v;
+            if (where === 'before') { entered(); await held; return realCreate(v, ...rest); }
+            created = await realCreate(v, ...rest);
+            entered();
+            await held;
+            return created;
+        };
+        return { inside, release: () => { release(); t.ctx.deploys.create = realCreate; }, viewer: () => viewer, created: () => created };
+    }
+
+    await check('a publish under way in one process is not read as interrupted, published again or cancelled by another', async () => {
+        const id = await sent('<!doctype html><h1>Published by the first process</h1>');
+        const before = await deploysOf();
+        const h = hold('before');
+        try {
+            const finA = t.api('POST', `/api/v1/uploads/${id}/finish`, { as: alice, json: {} });
+            await h.inside;
+            const b = other();
+            const st = (await b.status(h.viewer(), id)).upload;
+            assert.strictEqual(st.state, 'finishing', 'an active publish reads as finishing in every process');
+            assert.strictEqual(st.failure, null);
+            const fin = await b.finish(h.viewer(), id);
+            assert.strictEqual(fin.pending, true, 'a finish elsewhere waits for the publish under way; it does not start a second one');
+            assert.strictEqual(fin.upload.state, 'finishing');
+            await assert.rejects(b.cancel(h.viewer(), id), (e) => e.code === 'upload.finishing');
+            h.release();
+            const done = await finA;
+            assert.strictEqual(done.status, 201, done.text);
+            const after = (await b.status(h.viewer(), id)).upload;
+            assert.strictEqual(after.state, 'done');
+            assert.strictEqual(after.deploy_id, done.json().deploy.id);
+            assert.strictEqual(await deploysOf(), before + 1, 'exactly one deploy');
+            assert.strictEqual((await t.get('pieces.openvibe.website', '/')).text, '<!doctype html><h1>Published by the first process</h1>');
+        } finally { h.release(); }
+    });
+
+    await check('a publish whose process stopped is taken over once; the stopped one can no longer land a second deploy', async () => {
+        const id = await sent('<!doctype html><h1>Taken over</h1>');
+        const before = await deploysOf();
+        const h = hold('before');
+        try {
+            const finA = t.api('POST', `/api/v1/uploads/${id}/finish`, { as: alice, json: {} });
+            await h.inside;
+            t.clock.advance(LEASE_MS + 1000);   // the first process stopped renewing its lease
+            const b = other();
+            const st = (await b.status(h.viewer(), id)).upload;
+            assert.strictEqual(st.state, 'open');
+            assert.strictEqual(st.failure && st.failure.code, 'upload.interrupted');
+            const fin = await b.finish(h.viewer(), id);
+            assert.ok(fin.deployed, 'the second process publishes it');
+            const mine = fin.deployed.deploy.id;
+            h.release();   // the first process wakes up and tries to finish its own publish
+            const late = await finA;
+            assert.strictEqual(late.status, 409, late.text);
+            assert.strictEqual(late.json().code, 'upload.taken_over');
+            assert.strictEqual(await deploysOf(), before + 1, 'its deploy and activation rolled back with the refused receipt');
+            const after = (await b.status(h.viewer(), id)).upload;
+            assert.strictEqual(after.state, 'done');
+            assert.strictEqual(after.deploy_id, mine, 'the receipt names the deploy that landed');
+            const active = await t.ctx.store.db.prepare('SELECT active_deploy_id FROM space_sites WHERE id = ?').get(site.id);
+            assert.strictEqual(active.active_deploy_id, mine);
+        } finally { h.release(); }
+    });
+
+    await check('a deploy and its upload receipt commit together: a retry after a crash reconciles the same deploy', async () => {
+        const id = await sent('<!doctype html><h1>Activated, then the process died</h1>');
+        const before = await deploysOf();
+        const h = hold('after');
+        try {
+            const finA = t.api('POST', `/api/v1/uploads/${id}/finish`, { as: alice, json: {} });
+            await h.inside;   // the deploy committed and is active; the process dies before anything else runs
+            t.clock.advance(LEASE_MS + 1000);
+            const landed = h.created().deploy.id;
+            const b = other();
+            const st = (await b.status(h.viewer(), id)).upload;
+            assert.strictEqual(st.state, 'done', 'the receipt was written with the deploy, not after it');
+            assert.strictEqual(st.deploy_id, landed);
+            const fin = await b.finish(h.viewer(), id);
+            assert.strictEqual(fin.deployed && fin.deployed.deploy.id, landed, 'a retry answers the deploy that landed');
+            assert.strictEqual(await deploysOf(), before + 1, 'no second deploy');
+            await assert.rejects(b.cancel(h.viewer(), id), (e) => e.code === 'upload.done');
+            h.release();
+            assert.strictEqual((await finA).status, 201);
+        } finally { h.release(); }
+    });
+
+    await check('the dashboard\'s Retry opens the deploy a finished upload landed instead of deploying the files again', async () => {
+        const hdr = (extra = {}) => ({ origin: new URL(t.config.baseUrl).origin, 'x-ov-csrf': csrfToken(t.config, { subject: alice.subject }), ...extra });
+        const page = await t.api('GET', `/sites/${site.id}`, { session: alice });
+        assert.match(page.text, /js\/deploy-receipt\.js[^]*js\/hosting-upload\.js/, 'the form loads the guard before the uploader');
+        const id = await sent('<!doctype html><h1>Retried</h1>');
+        const fin = await t.api('POST', `/api/v1/uploads/${id}/finish`, { as: alice, json: {} });
+        assert.strictEqual(fin.status, 201, fin.text);
+        const landed = fin.json().deploy.id;
+        const fetch = async (url, o) => {
+            const r = await t.api('GET', url, { session: alice, headers: hdr(o.headers) });
+            return { ok: r.status === 200, json: async () => r.json() };
+        };
+        let runs = 0;
+        const pieces = { run: async () => { runs++; return { began: true }; } };
+        const adapter = reuseDone(pieces, { base: '/uploads', headers: {}, redirect: (d) => `/deploys/${d}`, fetch });
+        const before = await deploysOf();
+        const r = await adapter.run([], {}, { resumeId: id });
+        assert.deepStrictEqual(r, { upload_id: id, deploy_id: landed, redirect: `/deploys/${landed}` });
+        assert.strictEqual(runs, 0, 'nothing is begun again');
+        assert.strictEqual(await deploysOf(), before);
+        const open = await sent('<!doctype html><h1>Still open</h1>');
+        assert.deepStrictEqual(await adapter.run([], {}, { resumeId: open }), { began: true }, 'an upload not done resumes as before');
+        assert.deepStrictEqual(await adapter.run([], {}, {}), { began: true });
+        assert.strictEqual(runs, 2);
+        await t.api('DELETE', `/api/v1/uploads/${open}`, { as: alice });
     });
 
     done();

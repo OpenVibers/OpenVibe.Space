@@ -93,8 +93,13 @@
         list = list.filter(function (f) { return !hidden(f.path); });
         if (!list.length) throw new Error(root ? 'Nothing is inside ' + root + '/.' : 'There are no files to deploy.');
         var note = left.length ? 'Left out ' + left.length + ' hidden file' + (left.length === 1 ? '' : 's') + ' Space does not publish (' + left.slice(0, 3).map(function (f) { return f.path; }).join(', ') + (left.length > 3 ? ', …' : '') + '). ' : '';
+        var headers = { 'X-OV-CSRF': csrf ? csrf.value : '' };
+        var redirect = function (id) { return '/deploys/' + id; };
+        var adapter = OVTransfer.pieces({ begin: form.action, base: '/uploads', headers: headers, body: { mode: mode ? mode.value : 'activate' }, redirect: redirect });
+        // Retry after a publish that landed (the answer lost on the way) opens that deploy; it never deploys the files again.
+        if (window.OVDeployReceipt) adapter = OVDeployReceipt.reuseDone(adapter, { base: '/uploads', headers: headers, redirect: redirect });
         var job = OVTransfer.send(list, {
-            adapter: OVTransfer.pieces({ begin: form.action, base: '/uploads', headers: { 'X-OV-CSRF': csrf ? csrf.value : '' }, body: { mode: mode ? mode.value : 'activate' }, redirect: function (id) { return '/deploys/' + id; } }),
+            adapter: adapter,
             resumeKey: form.action,
             onProgress: function (p) {
                 var msg = { hashing: 'Checking your files', checking: 'Asking Space what it already has', publishing: 'Publishing' }[p.phase];

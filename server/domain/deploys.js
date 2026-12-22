@@ -175,9 +175,10 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
      */
     /**
      * A deploy sent in pieces (uploads.js) passes its validated manifest as `built` (entries null) and `dataOf(file)`,
-     * which reads a new file's bytes when it is stored.
+     * which reads a new file's bytes when it is stored, and `receipt(deployId)`, which runs inside the deploy's transaction
+     * (a throw rolls the deploy and its activation back).
      */
-    async function create(viewer, ctx, entries, { source, activate = false, preview = false, notes = [], traceparent, git = null, built: prebuilt = null, dataOf = null, id: presetId = null } = {}) {
+    async function create(viewer, ctx, entries, { source, activate = false, preview = false, notes = [], traceparent, git = null, built: prebuilt = null, dataOf = null, id: presetId = null, receipt = null } = {}) {
         const { site, project, limits } = ctx;
         // A preview is never activated: it is the site's live preview (its pointer), not its active
         // deploy, and it is stored with source 'preview' so the two can never be confused. A git
@@ -281,6 +282,9 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
                 lines.push({ level: 'info', message: 'ready; not active until you activate it' });
             }
             await writeLog(id, lines, now);
+            // A deploy sent in pieces writes its upload's receipt here, in the same transaction: the deploy (and its
+            // activation) and the receipt commit together or not at all, so a retry never publishes it a second time.
+            if (receipt) await receipt(id);
         });
         outbox.kick();
         if (activated && activated.changed) announceSite(site, project);

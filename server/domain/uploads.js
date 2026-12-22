@@ -18,7 +18,13 @@
  *          and it publishes from the pieces already here, so a poller is never left reading "finishing" for a day
  *   POST   /api/v1/uploads/:id/finish                   -> 201, exactly a single upload's answer; or 202 { upload } while
  *          it is still being stored (read it again); 409 upload.incomplete names the files still missing
- *   DELETE /api/v1/uploads/:id                          cancel: what arrived is deleted
+ *   DELETE /api/v1/uploads/:id                          cancel: what arrived is deleted (409 while a publish runs)
+ *
+ * Who publishes is decided by the row, not by one process's memory: a finish claims it ("finishing") with a lease, its
+ * process's owner id and an expiry it renews while it works. Any process reads a live lease as a publish under way (GET
+ * says finishing, finish answers 202, cancel 409) and only a lapsed lease as interrupted, which a finish may then take
+ * over. The upload's receipt (done, deploy_id) is written in the deploy's own transaction and only by the lease's owner,
+ * so a deploy is never activated without its receipt and a publish taken over can never land a second deploy.
  *
  * A file is checked against its sha256 when its last byte arrives. Nothing is stored or published before finish, which
  * runs the same validation, quota, storage and activation as a single upload (deploys.create). Files the project already
@@ -54,6 +60,9 @@ const FINISH_WAIT_MS = 40 * 1000;
 const GATE_WAIT_MS = 120 * 1000;
 const MAX_OPEN_PER_PROJECT = 8;
 const SWEEP_EVERY_MS = 10 * 60 * 1000;
+/** A finish's lease: how long it holds without renewal, and how often its process renews it while it publishes. */
+const LEASE_MS = 90 * 1000;
+const RENEW_MS = 20 * 1000;
 const SHA_RE = /^[0-9a-f]{64}$/;
 const PENDING = Symbol('pending');
 const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KiB` : `${n} B`);
@@ -88,6 +97,8 @@ async function receive(source, target, max) {
 
 function createUploads({ store, config, deploys, sites, blobs, uploadGate = null, log = console }) {
     const { db } = store;
+    /** This process's name on the leases it holds (not a secret: it only tells processes apart). */
+    const owner = `${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
     const root = path.join(blobs.root, 'uploads');
     fs.mkdirSync(root, { recursive: true });
     const q = {
@@ -95,15 +106,21 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
                             VALUES (@id, @project_id, @site_id, @created_by, 'open', @files, @required, @options, @part_bytes, @created_at, @expires_at)`),
         byId: db.prepare('SELECT * FROM space_uploads WHERE id = ?'),
         openFor: db.prepare(`SELECT COUNT(*)::int AS n FROM space_uploads WHERE project_id = ? AND state IN ('open', 'finishing') AND expires_at > ?`),
-        claim: db.prepare(`UPDATE space_uploads SET state = 'finishing', failure = NULL WHERE id = ? AND state = 'open'`),
-        reopen: db.prepare(`UPDATE space_uploads SET state = 'open' WHERE id = ? AND state = 'finishing'`),
-        setState: db.prepare('UPDATE space_uploads SET state = ?, deploy_id = ?, failure = ? WHERE id = ?'),
+        // An open upload, or a finish whose lease lapsed (its process is gone), is claimed in one statement.
+        claim: db.prepare(`UPDATE space_uploads SET state = 'finishing', failure = NULL, lease_owner = ?, lease_until = ?
+                           WHERE id = ? AND (state = 'open' OR (state = 'finishing' AND (lease_until IS NULL OR lease_until < ?)))`),
+        renew: db.prepare(`UPDATE space_uploads SET lease_until = ? WHERE id = ? AND state = 'finishing' AND lease_owner = ?`),
+        receipt: db.prepare(`UPDATE space_uploads SET state = 'done', deploy_id = ?, failure = NULL, lease_owner = NULL, lease_until = NULL
+                             WHERE id = ? AND state = 'finishing' AND lease_owner = ?`),
+        failed: db.prepare(`UPDATE space_uploads SET state = 'open', deploy_id = NULL, failure = ?, lease_owner = NULL, lease_until = NULL
+                            WHERE id = ? AND state = 'finishing' AND lease_owner = ?`),
+        cancel: db.prepare(`UPDATE space_uploads SET state = 'cancelled', deploy_id = NULL, failure = NULL, lease_owner = NULL, lease_until = NULL
+                            WHERE id = ? AND (state IN ('open', 'cancelled') OR (state = 'finishing' AND (lease_until IS NULL OR lease_until < ?)))`),
         setRequired: db.prepare('UPDATE space_uploads SET required = ? WHERE id = ?'),
-        expired: db.prepare('SELECT id FROM space_uploads WHERE expires_at < ? ORDER BY expires_at LIMIT 200'),
+        expired: db.prepare('SELECT id, state, lease_until FROM space_uploads WHERE expires_at < ? ORDER BY expires_at LIMIT 200'),
         drop: db.prepare('DELETE FROM space_uploads WHERE id = ?'),
     };
-    const running = new Map();     // upload id -> its finish, while it runs in this process
-    const claiming = new Set();    // upload ids between the claim and the job being in `running`
+    const running = new Map();     // upload id -> its finish, while it runs in this process (a join, not the authority)
     const locks = new Map();       // `${id}/${sha}` -> the assembly of that file
     let lastSweep = 0;
 
@@ -120,7 +137,12 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         part_bytes: Number(row.part_bytes),
         created_at: Number(row.created_at),
         expires_at: Number(row.expires_at),
+        lease_until: row.lease_until == null ? null : Number(row.lease_until),
     };
+    /** Finishing, and its lease is held: some process (this one or another) is publishing it. */
+    const publishing = (s) => s.state === 'finishing' && s.lease_until != null && s.lease_until >= store.now();
+    /** Finishing, but its lease lapsed: the process that claimed it is gone (Space restarted mid-publish). */
+    const interrupted = (s) => s.state === 'finishing' && !publishing(s);
     function withLock(key, fn) {
         const prev = locks.get(key) || Promise.resolve();
         const next = prev.catch(() => {}).then(fn);
@@ -142,7 +164,7 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         if (s.state === 'cancelled') throw new ApiError(410, 'upload.cancelled', 'this upload was cancelled; begin a new one');
         if (s.state === 'done') throw new ApiError(409, 'upload.done', `this upload is finished (deploy ${s.deploy_id})`);
         if (s.expires_at < store.now()) throw new ApiError(410, 'upload.expired', 'this upload expired; begin a new one (files Space already stores are not sent again)');
-        if (running.has(s.id)) throw new ApiError(409, 'upload.finishing', 'this upload is being published; read it again in a moment');
+        if (publishing(s)) throw new ApiError(409, 'upload.finishing', 'this upload is being published; read it again in a moment');
     }
 
     /** Every required file: done, or which of its parts arrived. */
@@ -167,10 +189,8 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         return out;
     }
 
-    /** A finish no process runs any more (Space restarted mid-publish): retryable, nothing was published. */
-    const interrupted = (s) => s.state === 'finishing' && !running.has(s.id) && !claiming.has(s.id);
-
     async function view(s) {
+        // A finish no process runs any more: retryable, and nothing was published (a deploy and its receipt commit together).
         if (interrupted(s)) {
             s = { ...s, state: 'open', failure: { status: 503, code: 'upload.interrupted', message: 'Space restarted while publishing this deploy; nothing was published. Finish again: the pieces that arrived are kept', retryable: true, deploy_id: null } };
         }
@@ -376,9 +396,10 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         if (s.state === 'done') return { deployed: await finishedDeploy(s) };
         if (s.state === 'cancelled') throw new ApiError(410, 'upload.cancelled', 'this upload was cancelled; begin a new one');
         let job = running.get(s.id);
+        // Another process holds the lease: it is publishing this upload. Read it again; never publish it a second time.
+        if (!job && publishing(s)) return { pending: true, upload: await view(s) };
         if (!job) {
             if (s.expires_at < store.now()) throw new ApiError(410, 'upload.expired', 'this upload expired; begin a new one (files Space already stores are not sent again)');
-            if (s.state === 'finishing') { await q.reopen.run(s.id); s = parse(await q.byId.get(s.id)); }   // a restart cut the last finish short
             const pre = await deploys.precheck(viewer, s.site_id);
             // Every file must be here or stored for the project. A file stored when the upload began may have been
             // deleted since (a deploy removed, its objects collected): then it is needed again.
@@ -401,37 +422,53 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
                 if (grew) await q.setRequired.run(JSON.stringify([...required.values()]), s.id);
                 throw new ApiError(409, 'upload.incomplete', `${missing.length} file(s) have not arrived: send them, then finish again`, { missing: missing.slice(0, 1000) });
             }
-            claiming.add(s.id);
-            try {
-                if ((await q.claim.run(s.id)).changes !== 1) throw new ApiError(409, 'upload.finishing', 'this upload is being published; read it again in a moment');
-            } catch (err) {
-                claiming.delete(s.id);
-                throw err;
+            // Claim it (or take over a finish whose lease lapsed). Losing the claim means another finish won it, or
+            // finished it, since the read above: answer what the row says now.
+            const now = store.now();
+            if ((await q.claim.run(owner, now + LEASE_MS, s.id, now)).changes !== 1) {
+                const row = parse(await q.byId.get(s.id));
+                if (row && row.state === 'done') return { deployed: await finishedDeploy(row) };
+                if (row && row.state === 'cancelled') throw new ApiError(410, 'upload.cancelled', 'this upload was cancelled; begin a new one');
+                if (!row) throw new ApiError(404, 'upload.not_found', 'no such upload');
+                return { pending: true, upload: await view(row) };
             }
             const opts = s.options || {};
+            const renew = setInterval(() => {
+                q.renew.run(store.now() + LEASE_MS, s.id, owner).catch((err) => log.warn('[Space] could not renew an upload\'s lease:', err.message));
+            }, RENEW_MS);
+            if (renew.unref) renew.unref();
             job = (async () => {
-                const release = await gate();
                 try {
-                    const built = buildManifest(s.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.size })), pre.limits);
-                    const r = await deploys.create(viewer, pre, null, {
-                        source: opts.source || 'files', activate: Boolean(opts.activate), preview: Boolean(opts.preview), notes: opts.notes || [], traceparent,
-                        built, dataOf: (f) => fsp.readFile(fileOf(s.id, f.sha256)),
-                    });
-                    await q.setState.run('done', r.deploy.id, null, s.id);
-                    fsp.rm(dirOf(s.id), { recursive: true, force: true }).catch(() => {});
-                    return r;
+                    const release = await gate();
+                    try {
+                        const built = buildManifest(s.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.size })), pre.limits);
+                        const r = await deploys.create(viewer, pre, null, {
+                            source: opts.source || 'files', activate: Boolean(opts.activate), preview: Boolean(opts.preview), notes: opts.notes || [], traceparent,
+                            built, dataOf: (f) => fsp.readFile(fileOf(s.id, f.sha256)),
+                            // Inside the deploy's transaction: only the lease's owner writes the receipt, or nothing commits.
+                            receipt: async (deployId) => {
+                                if ((await q.receipt.run(deployId, s.id, owner)).changes !== 1) {
+                                    throw new ApiError(409, 'upload.taken_over', 'another finish took this upload over; read it again');
+                                }
+                            },
+                        });
+                        fsp.rm(dirOf(s.id), { recursive: true, force: true }).catch(() => {});
+                        return r;
+                    } finally {
+                        release();
+                    }
+                } catch (err) {
+                    // Recorded while the lease is still held, so a reader never mistakes a refusal for an interruption.
+                    const failure = { status: err.status || 500, code: err.code || 'upload.failed', message: String(err.message || err).slice(0, 500), deploy_id: (err.extra && err.extra.deploy_id) || null };
+                    try { await q.failed.run(JSON.stringify(failure), s.id, owner); } catch (e) { log.warn('[Space] could not record an upload failure:', e.message); }
+                    throw err;
                 } finally {
-                    release();
+                    clearInterval(renew);
                 }
             })();
             running.set(s.id, job);
-            claiming.delete(s.id);
-            job.then(() => running.delete(s.id), async (err) => {
-                // The failure is recorded before the job lets go, so a reader never mistakes it for an interrupted one.
-                const failure = { status: err.status || 500, code: err.code || 'upload.failed', message: String(err.message || err).slice(0, 500), deploy_id: (err.extra && err.extra.deploy_id) || null };
-                try { await q.setState.run('open', null, JSON.stringify(failure), s.id); } catch (e) { log.warn('[Space] could not record an upload failure:', e.message); }
-                running.delete(s.id);
-            });
+            const forget = () => { if (running.get(s.id) === job) running.delete(s.id); };
+            job.then(forget, forget);
         }
         let timer = null;
         const wait = new Promise((r) => { timer = setTimeout(() => r(PENDING), FINISH_WAIT_MS); if (timer.unref) timer.unref(); });
@@ -451,9 +488,13 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
 
     async function cancel(viewer, id) {
         const s = await load(viewer, id);
-        if (running.has(s.id)) throw new ApiError(409, 'upload.finishing', 'this upload is being published and can no longer be cancelled');
-        if (s.state === 'done') throw new ApiError(409, 'upload.done', `this upload is finished (deploy ${s.deploy_id})`);
-        await q.setState.run('cancelled', null, null, s.id);
+        // One statement decides: an open upload (or a finish whose lease lapsed) is cancelled; a live publish or a
+        // finished one is not, whichever process runs it.
+        if ((await q.cancel.run(s.id, store.now())).changes !== 1) {
+            const now = parse(await q.byId.get(s.id)) || s;
+            if (now.state === 'done') throw new ApiError(409, 'upload.done', `this upload is finished (deploy ${now.deploy_id})`);
+            throw new ApiError(409, 'upload.finishing', 'this upload is being published and can no longer be cancelled');
+        }
         await fsp.rm(dirOf(s.id), { recursive: true, force: true });
         return { cancelled: true };
     }
@@ -463,7 +504,7 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         const now = store.now();
         let removed = 0;
         for (const r of await q.expired.all(now)) {
-            if (running.has(r.id)) continue;
+            if (running.has(r.id) || publishing({ state: r.state, lease_until: r.lease_until == null ? null : Number(r.lease_until) })) continue;
             await fsp.rm(dirOf(r.id), { recursive: true, force: true });
             await q.drop.run(r.id);
             removed++;
@@ -487,4 +528,4 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
     return { begin, status, putPiece, putBatch, finish, cancel, sweep, root };
 }
 
-module.exports = { createUploads, PART_MAX_BYTES, PART_BYTES, PART_MIN_BYTES, BATCH_MAX_FILES };
+module.exports = { createUploads, PART_MAX_BYTES, PART_BYTES, PART_MIN_BYTES, BATCH_MAX_FILES, LEASE_MS };
