@@ -173,5 +173,31 @@ function multipart(files) {
         assert.strictEqual((await t.get('pieces.openvibe.website', '/')).text, page.toString());
     });
 
+    await check('a publish a restart cut short reads as retryable, keeps the live deploy, and finishes from what arrived', async () => {
+        const live = (await t.get('pieces.openvibe.website', '/')).text;
+        const next = Buffer.from('<!doctype html><h1>After the restart</h1>');
+        const r = await t.api('POST', `/api/v1/sites/${site.id}/deploys`, { as: alice, json: { activate: true, files: [{ path: 'index.html', sha256: sha(next), size: next.length }] } });
+        assert.strictEqual(r.status, 202, r.text);
+        const id = r.json().upload.id;
+        const put = await t.api('PUT', `/api/v1/uploads/${id}/files/${sha(next)}`, { as: alice, body: next, headers: { 'content-type': 'application/octet-stream' } });
+        assert.strictEqual(put.status, 200, put.text);
+        // Space stopped after claiming the finish: the row says finishing, but no process publishes it any more.
+        await t.ctx.store.db.prepare(`UPDATE space_uploads SET state = 'finishing' WHERE id = ?`).run(id);
+        const st = (await t.api('GET', `/api/v1/uploads/${id}`, { as: alice })).json().upload;
+        assert.strictEqual(st.state, 'open', 'a poller is not left reading "finishing"');
+        assert.strictEqual(st.failure && st.failure.code, 'upload.interrupted');
+        assert.strictEqual(st.failure.retryable, true);
+        assert.strictEqual(st.missing, 0, 'what arrived is kept: nothing to send again');
+        assert.strictEqual((await t.get('pieces.openvibe.website', '/')).text, live, 'the live deploy is unchanged until the finish');
+        assert.strictEqual((await t.api('GET', `/api/v1/uploads/${id}`, { as: bob })).status, 404, 'still only for who may deploy the site');
+        const fin = await t.api('POST', `/api/v1/uploads/${id}/finish`, { as: alice, json: {} });
+        assert.strictEqual(fin.status, 201, fin.text);
+        assert.strictEqual(fin.json().activated, true);
+        assert.strictEqual((await t.get('pieces.openvibe.website', '/')).text, next.toString());
+        const after = (await t.api('GET', `/api/v1/uploads/${id}`, { as: alice })).json().upload;
+        assert.strictEqual(after.state, 'done');
+        assert.strictEqual(after.failure, null);
+    });
+
     done();
 })().catch((err) => { console.error(err); process.exit(1); });

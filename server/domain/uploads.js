@@ -13,7 +13,9 @@
  *          the last, which is the rest; X-OV-Part-SHA256 (optional) is checked; parts may arrive in any order, at
  *          once, or again (a resent part replaces the old one)
  *   POST   /api/v1/uploads/:id/files                    multipart: many small files at once, each part's filename its sha256
- *   GET    /api/v1/uploads/:id                          what arrived (resume from here); the deploy once finished
+ *   GET    /api/v1/uploads/:id                          what arrived (resume from here); the deploy once finished. A publish
+ *          that a restart of Space cut short reads as state open with failure upload.interrupted (retryable): finish again
+ *          and it publishes from the pieces already here, so a poller is never left reading "finishing" for a day
  *   POST   /api/v1/uploads/:id/finish                   -> 201, exactly a single upload's answer; or 202 { upload } while
  *          it is still being stored (read it again); 409 upload.incomplete names the files still missing
  *   DELETE /api/v1/uploads/:id                          cancel: what arrived is deleted
@@ -101,6 +103,7 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         drop: db.prepare('DELETE FROM space_uploads WHERE id = ?'),
     };
     const running = new Map();     // upload id -> its finish, while it runs in this process
+    const claiming = new Set();    // upload ids between the claim and the job being in `running`
     const locks = new Map();       // `${id}/${sha}` -> the assembly of that file
     let lastSweep = 0;
 
@@ -164,7 +167,13 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         return out;
     }
 
+    /** A finish no process runs any more (Space restarted mid-publish): retryable, nothing was published. */
+    const interrupted = (s) => s.state === 'finishing' && !running.has(s.id) && !claiming.has(s.id);
+
     async function view(s) {
+        if (interrupted(s)) {
+            s = { ...s, state: 'open', failure: { status: 503, code: 'upload.interrupted', message: 'Space restarted while publishing this deploy; nothing was published. Finish again: the pieces that arrived are kept', retryable: true, deploy_id: null } };
+        }
         const required = s.state === 'done' ? s.required.map((f) => ({ sha256: f.sha256, size: f.size, done: true })) : await progress(s);
         const missing = required.filter((f) => !f.done);
         const base = `/api/v1/uploads/${s.id}`;
@@ -392,7 +401,13 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
                 if (grew) await q.setRequired.run(JSON.stringify([...required.values()]), s.id);
                 throw new ApiError(409, 'upload.incomplete', `${missing.length} file(s) have not arrived: send them, then finish again`, { missing: missing.slice(0, 1000) });
             }
-            if ((await q.claim.run(s.id)).changes !== 1) throw new ApiError(409, 'upload.finishing', 'this upload is being published; read it again in a moment');
+            claiming.add(s.id);
+            try {
+                if ((await q.claim.run(s.id)).changes !== 1) throw new ApiError(409, 'upload.finishing', 'this upload is being published; read it again in a moment');
+            } catch (err) {
+                claiming.delete(s.id);
+                throw err;
+            }
             const opts = s.options || {};
             job = (async () => {
                 const release = await gate();
@@ -410,10 +425,12 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
                 }
             })();
             running.set(s.id, job);
+            claiming.delete(s.id);
             job.then(() => running.delete(s.id), async (err) => {
-                running.delete(s.id);
+                // The failure is recorded before the job lets go, so a reader never mistakes it for an interrupted one.
                 const failure = { status: err.status || 500, code: err.code || 'upload.failed', message: String(err.message || err).slice(0, 500), deploy_id: (err.extra && err.extra.deploy_id) || null };
                 try { await q.setState.run('open', null, JSON.stringify(failure), s.id); } catch (e) { log.warn('[Space] could not record an upload failure:', e.message); }
+                running.delete(s.id);
             });
         }
         let timer = null;
