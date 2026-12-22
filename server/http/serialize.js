@@ -35,6 +35,27 @@ function quotaOut(q) {
     };
 }
 
+/**
+ * Where each limit comes from and the host's guards (plan 07 ID-03). 'standing' says the limit follows the owner's
+ * standing; it never says which level or factor, so a member learns nothing about the owner beyond the room itself.
+ * 'environment' says the project's environment forbids it (0). The upload guards are per method: one request with
+ * the whole deploy (0: refused, send it in pieces) and each request of a deploy sent in pieces; a disk guard that is
+ * off is null.
+ */
+function roomOut(r) {
+    const source = {};
+    for (const [k, v] of Object.entries(quotaOut(r.source))) source[k] = v === 'override' || v === 'environment' ? v : 'standing';
+    return {
+        source,
+        host_limits: {
+            direct_upload_max_bytes: r.host.directMaxBytes,
+            piece_upload_max_request_bytes: r.host.pieceMaxBytes,
+            min_free_disk_bytes: r.host.minFreeBytes,
+            scales: false,
+        },
+    };
+}
+
 function usageOut(u) {
     return { storage_bytes: u.storageBytes, objects: u.objects, deploys_last_24h: u.deploysLast24h, sites: u.sites, custom_domains: u.customDomains };
 }
@@ -113,4 +134,4 @@ function activation(a) {
     return { deploy_id: a.deploy_id, previous_deploy_id: a.previous_deploy_id || null, kind: a.kind, actor: a.actor, at: iso(a.created_at) };
 }
 
-module.exports = { project, takedownOut, quotaOut, usageOut, site, deploy, source, logLine, domain, activation, iso };
+module.exports = { project, takedownOut, quotaOut, roomOut, usageOut, site, deploy, source, logLine, domain, activation, iso };
