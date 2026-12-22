@@ -59,10 +59,18 @@ function meter(label, used, limit, fmt = (x) => esc(x)) {
  * the same for everyone. It never names the owner's level; `own` is the viewer's own level name when they own it.
  */
 function quotaTable(quota, usage, room = null, own = null) {
-    const set = (key) => (room && room.source[key] === 'override' ? ` ${badge('set by staff')}` : '');
+    const set = (key) => {
+        const from = room && room.source[key];
+        return from === 'override' ? ` ${badge('set by staff')}` : from === 'environment' ? ` ${badge('not in a sandbox')}` : '';
+    };
     const host = room && room.host;
-    const hostFacts = host && (host.maxUploadBytes || host.minFreeBytes) ? `<p class="hd-muted hd-room-note">The same for everyone, whatever the standing:</p>
-<dl class="hd-facts hd-facts--host">${host.maxUploadBytes ? `<div><dt>Upload per request</dt><dd>${bytes(host.maxUploadBytes)}</dd></div>` : ''}${host.minFreeBytes ? `<div><dt>Disk guard</dt><dd>Deploys pause under ${bytes(host.minFreeBytes)} free</dd></div>` : ''}</dl>` : '';
+    // Each upload method's own cap: a configured 0 refuses deploys sent whole, so it says so rather than hiding it.
+    const direct = host && host.directMaxBytes != null
+        ? `<div><dt>Deploy sent whole</dt><dd>${host.directMaxBytes > 0 ? `${bytes(host.directMaxBytes)} in one request` : 'Off: send it in pieces'}</dd></div>` : '';
+    const pieces = host && host.pieceMaxBytes ? `<div><dt>Deploy sent in pieces</dt><dd>${bytes(host.pieceMaxBytes)} per request</dd></div>` : '';
+    const disk = host && host.minFreeBytes ? `<div><dt>Disk guard</dt><dd>Deploys pause under ${bytes(host.minFreeBytes)} free</dd></div>` : '';
+    const hostFacts = direct || pieces || disk ? `<p class="hd-muted hd-room-note">The same for everyone, whatever the standing:</p>
+<dl class="hd-facts hd-facts--host">${direct}${pieces}${disk}</dl>` : '';
     return `${room ? `<p class="hd-muted hd-room-note">${own ? `Your standing: <b>${esc(own)}</b>. ` : ''}These limits follow the owner's standing on OpenVibe. A limit set by staff stays exact.</p>` : ''}
 <div class="hd-meters">
 ${meter(`Storage${set('storageBytes')}`, usage.storageBytes, quota.storageBytes, bytes)}
