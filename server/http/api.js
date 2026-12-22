@@ -84,12 +84,14 @@ function createApi(ctx) {
     }));
     router.get('/projects/:id/quota', guard('space.site.manage'), run(async (req) => {
         const { project } = await loadProject(req, 'read');
-        return { quota: out.quotaOut(await projects.quotaOf(project)), usage: out.usageOut(await projects.usageOf(project)) };
+        const room = await projects.roomOf(project);
+        return { quota: out.quotaOut(room.quota), ...out.roomOut(room), usage: out.usageOut(await projects.usageOf(project)) };
     }));
     router.put('/projects/:id/quota', guard('space.site.manage'), jsonBody, run(async (req) => {
         const project = await projects.get(req.params.id);
-        const q = await projects.setQuota(req.viewer, project, req.body || {});
-        return { quota: out.quotaOut(q), usage: out.usageOut(await projects.usageOf(project)) };
+        await projects.setQuota(req.viewer, project, req.body || {});
+        const room = await projects.roomOf(project);
+        return { quota: out.quotaOut(room.quota), ...out.roomOut(room), usage: out.usageOut(await projects.usageOf(project)) };
     }));
     router.put('/projects/:id/members/:principal', guard('space.site.manage'), jsonBody, run(async (req) => {
         const { project } = await loadProject(req, 'read');
