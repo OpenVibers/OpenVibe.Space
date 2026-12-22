@@ -32,10 +32,12 @@ function createSpacesApi({ config, spaces, data, sites, takedowns, log = console
     async function spaceOf(req, res) {
         const space = await spaces.get(req.params.id);
         const notFound = new ApiError(404, 'space.not_found', 'no such space');
-        // The one publication decision (spaces.publication) the space page and a fork use too.
-        const { site, takedown } = space ? await spaces.publication(space) : {};
-        if (!site) throw notFound;
-        if (takedown) throw new ApiError(451, 'space.taken_down', 'this space is unavailable');
+        // The one publication decision (spaces.publication) the space page and a fork use too: a space whose site has
+        // no revision to serve is not live (its page is not there to call this), whatever its site row says.
+        const pub = space ? await spaces.publication(space) : null;
+        if (!pub || !pub.site) throw notFound;
+        if (pub.takedown) throw new ApiError(451, 'space.taken_down', 'this space is unavailable');
+        if (!pub.live) throw notFound;
         const own = spaces.urlOf(space);
         const origin = req.get('origin');
         if (origin) {

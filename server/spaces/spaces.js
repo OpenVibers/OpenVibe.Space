@@ -21,6 +21,8 @@ const SPACE_RE = /^spc_[0-9A-HJKMNP-TV-Z]{26}$/;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,39}$/;
 const CAPABILITIES = ['profile', 'data', 'kv', 'ai'];
 const DAY = 24 * 3600 * 1000;
+/** A space's server code (functions/<name>.js): run at /api/<name>, never served as a file (server/http/tenant.js). */
+const SERVER_ONLY = /^functions(\/|$)/i;
 
 /** A file path a space may have: up to four short segments of safe characters, relative, never "..". */
 function cleanPath(p) {
@@ -439,39 +441,52 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, blob
     }
 
     /**
-     * Whether a space is live right now, the one answer its API (server/spaces/api.js), its page and a fork share:
-     * published, its site active and not taken down. `site` is the active site (null when unpublished or the site is
-     * gone), `takedown` the takedown that holds it. A withdrawn space (unpublished, its site removed, or taken down)
-     * is not live; it is again once its maker republishes it or staff lift the takedown.
+     * Whether a space is live right now, the one answer its API (server/spaces/api.js), its page (pages.js,
+     * agent-pages.js) and a fork share, decided the way the tenant server decides what it serves (server/http/tenant.js):
+     * published, its site and project active, not taken down, and the site pointing at a ready deploy of its own
+     * (`deploy`, the authorized revision; a rollback that restored an earlier one makes that one the revision). `site`
+     * is the active site (null when unpublished, the site removed or its project gone) and `takedown` the takedown that
+     * holds it. A withdrawn space (unpublished, its site removed, taken down, or with no revision to serve) is not live;
+     * it is again once its maker republishes it or staff lift the takedown.
      */
     async function publication(space) {
-        const none = { live: false, site: null, takedown: null };
+        const none = { live: false, site: null, takedown: null, deploy: null };
         if (!space || !space.site_id) return none;
         const site = await sites.get(space.site_id);
         if (!site || site.status !== 'active') return none;
+        const project = await projects.get(site.project_id);
+        if (!project || project.status !== 'active') return none;
         const takedown = takedowns ? await takedowns.ofSite(site) : null;
-        return { live: !takedown && Boolean(site.active_deploy_id), site, takedown };
+        if (takedown) return { live: false, site, takedown, deploy: null };
+        const deploy = site.active_deploy_id ? await deploys.get(site.active_deploy_id) : null;
+        const served = deploy && deploy.state === 'ready' && deploy.site_id === site.id && deploy.project_id === site.project_id ? deploy : null;
+        return { live: Boolean(served), site, takedown: null, deploy: served };
     }
 
     /**
      * A fork copies what its maker published, with a trail back to it. A draft someone was shown for review (Specific
      * people, or Everyone with the link) is theirs to look at, not to copy: only its maker forks it before it is
-     * published, and nobody else forks a space that is withdrawn or taken down.
+     * published, and nobody else forks a space that is withdrawn or taken down. `pub` is publication(space) when the
+     * caller already has it.
      */
-    async function canFork(viewer, space) {
+    async function canFork(viewer, space, pub = null) {
         if (!space) return false;
-        return isOwner(viewer, space) || (await publication(space)).live;
+        return isOwner(viewer, space) || (pub || await publication(space)).live;
     }
 
-    /** The files of the deploy a live site serves, as a space's text files (what anyone can already fetch from it). */
-    async function liveFiles(site) {
+    /**
+     * The public files of the revision a live site serves, as a space's text files: exactly what anyone can fetch from
+     * it. A space's functions/ are its server code (run at /api/<name>, never served as files: tenant.js), so they are
+     * not copied: they may hold what its maker keeps from visitors.
+     */
+    async function liveFiles(deploy) {
         if (!blobs) throw new ApiError(503, 'space.fork_unavailable', 'forking is not available right now; try again later');
-        const rows = await deploys.filesOf(site.active_deploy_id);
+        const rows = (await deploys.filesOf(deploy.id)).filter((r) => !SERVER_ONLY.test(r.path));
         if (rows.length > limits.maxFiles) throw new ApiError(422, 'space.too_many_files', `a space has at most ${limits.maxFiles} files`);
         if (rows.reduce((n, r) => n + Number(r.size || 0), 0) > limits.maxBytes) throw new ApiError(413, 'space.too_large', `a space's files add up to at most ${Math.round(limits.maxBytes / 1024)} KB`);
         const out = [];
         for (const r of rows) {
-            const buf = await fs.promises.readFile(await blobs.ensure(site.project_id, r.sha256));
+            const buf = await fs.promises.readFile(await blobs.ensure(deploy.project_id, r.sha256));
             const content = buf.toString('utf8');
             if (!Buffer.from(content, 'utf8').equals(buf)) throw new ApiError(422, 'space.fork_binary', `${r.path} is not a text file; a space is made of text files`);
             out.push({ path: r.path, content });
@@ -480,9 +495,10 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, blob
     }
 
     /**
-     * The maker's fork is a full copy of their own space as it is now (draft files, AI instructions, template).
-     * Anyone else's copies only what is public: the files of the revision the live site serves (never unpublished
-     * edits) and what the space page shows (name, description, capabilities), not the maker's AI instructions.
+     * The maker's fork is a full copy of their own space as it is now (draft files, functions/, AI instructions,
+     * template). Anyone else's copies only what is public, decided once: the public files of the revision the live site
+     * serves (never unpublished edits, never its server code) and what the space page shows (name, description,
+     * capabilities), not the maker's AI instructions.
      */
     async function fork(viewer, space) {
         let source;
@@ -491,7 +507,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, blob
         } else {
             const pub = await publication(space);
             if (!pub.live) throw new ApiError(403, 'space.fork_unpublished', 'this space is not published: you can fork it once its maker publishes it');
-            source = { files: await liveFiles(pub.site), instructions: '', template: null };
+            source = { files: await liveFiles(pub.deploy), instructions: '', template: null };
         }
         const copy = await create(viewer, {
             name: `${space.name}`.slice(0, 33) + ' (fork)', description: space.description, instructions: source.instructions,

@@ -33,8 +33,9 @@ function createAgentPages({ pages, config, spaces: getSpaces = null }) {
             if (!spaces) return null;
             try {
                 const { space } = await spaces.load({ kind: 'anonymous' }, m[1], 'read');
-                if (!space.site_id || space.visibility !== 'public') return null;
-                return { html: spacesRender.spacePage({ viewer: null, space, owner: false, url: spaces.urlOf(space), csrf: '', forkedFrom: null, canFork: await spaces.canFork(null, space) }) };
+                const pub = await spaces.publication(space);
+                if (!pub.live || space.visibility !== 'public') return null;
+                return { html: spacesRender.spacePage({ viewer: null, space, owner: false, url: spaces.urlOf(space), csrf: '', forkedFrom: null, live: true, canFork: await spaces.canFork(null, space, pub) }) };
             } catch { return null; }
         }
         return null;

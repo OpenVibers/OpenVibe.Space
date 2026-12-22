@@ -5,7 +5,8 @@
  * is the forker's own private draft with a visible "forked from" trail, made of the revision the live site serves and
  * the space's public metadata only. The page and the fork ask the same question (spaces.publication, as the space's
  * API does): a space unpublished, removed in hosting or taken down is not forkable by others until it is live again.
- * The maker may always fork their own space, as a full copy.
+ * The maker may always fork their own space, as a full copy. Someone else's fork never copies the space's server code
+ * (functions/), which the live site never serves; a site with no revision of its own to serve is not live either.
  */
 const assert = require('assert');
 const { boot, check, done } = require('./helpers/app');
@@ -124,6 +125,102 @@ const { boot, check, done } = require('./helpers/app');
         assert.ok(!(await forkButton(bob)));
         assert.strictEqual((await fork(path, bob)).status, 403);
         assert.ok(await forkButton(alice), 'the maker may still fork their own');
+    });
+
+    // A space with server code, published: what a fork by someone else may copy, and when.
+    const SERVER_CODE = 'const KEY = "MAKER-SERVER-SECRET"; async function handle() { return KEY.length; }';
+    const app = await spaces.create(viewer(alice), { name: 'Server code', files: [{ path: 'index.html', content: '<h1>V1</h1>' }, { path: 'functions/hello.js', content: SERVER_CODE }] });
+    const appPath = `/spaces/${app.slug}`;
+    const first = await spaces.publish(viewer(alice), await spaces.get(app.id));
+    const site = first.site;
+    assert.ok(first.deploy.deploy.id, 'publish answers with the deploy it made');
+    const forkOf = async (u) => {
+        const r = await fork(appPath, u);
+        assert.strictEqual(r.status, 303, r.text);
+        const copy = await spaces.getBySlug(/^\/spaces\/([^/]+)\/edit$/.exec(r.headers.get('location'))[1]);
+        return (await spaces.files(copy)).map((f) => [f.path, f.content]);
+    };
+    const appApi = async () => (await h.get(`/api/v1/apps/${app.id}/items/notes`)).status;
+    const appPage = async (u) => (await get(appPath, u)).text;
+    const opens = (html) => html.includes('class="sp-frame"') || html.includes('> Open</a>');
+    const setPointer = async (id) => await h.db.prepare('UPDATE space_sites SET active_deploy_id = ? WHERE id = ?').run(id, site.id);
+
+    await check('someone else\'s fork copies only what the live site serves: never the space\'s server code (functions/)', async () => {
+        const files = await forkOf(bob);
+        assert.deepStrictEqual(files, [['index.html', '<h1>V1</h1>']]);
+        assert.ok(!JSON.stringify(files).includes('MAKER-SERVER-SECRET'));
+    });
+
+    await check('the maker\'s own fork of a published space is complete, server code included', async () => {
+        assert.deepStrictEqual(await forkOf(alice), [['functions/hello.js', SERVER_CODE], ['index.html', '<h1>V1</h1>']]);
+    });
+
+    await check('a rollback restores an earlier revision: the page, the API and a fork all follow the restored one', async () => {
+        await spaces.saveFiles(viewer(alice), await spaces.get(app.id), [{ path: 'index.html', content: '<h1>V2</h1>' }]);
+        await spaces.publish(viewer(alice), await spaces.get(app.id));
+        assert.deepStrictEqual(await forkOf(bob), [['index.html', '<h1>V2</h1>']]);
+        await hosting.deploys.rollback(viewer(alice), site.id, { deployId: first.deploy.deploy.id });
+        assert.strictEqual(await appApi(), 200);
+        assert.ok(opens(await appPage(bob)));
+        assert.deepStrictEqual(await forkOf(bob), [['index.html', '<h1>V1</h1>']], 'the restored revision, its server code still left out');
+    });
+
+    await check('a site with no revision to serve is not live: no Open, no frame, no Fork, the API 404s and a fork is refused', async () => {
+        await setPointer(null);
+        assert.strictEqual(await appApi(), 404, 'the API agrees with the page');
+        const page = await appPage(bob);
+        assert.ok(!opens(page), 'no Open or frame pointing at a site that serves nothing');
+        assert.ok(!page.includes(`${appPath}/fork`), 'no Fork button');
+        assert.ok(page.includes('This space is not online right now.'));
+        const before = await owned(bob);
+        assert.strictEqual((await fork(appPath, bob)).status, 403);
+        assert.strictEqual(await owned(bob), before, 'no copy was made');
+        assert.ok((await appPage(alice)).includes(`${appPath}/fork`), 'the maker may still fork their own');
+        await setPointer(first.deploy.deploy.id);
+        assert.strictEqual(await appApi(), 200);
+        assert.ok(opens(await appPage(bob)) && (await appPage(bob)).includes(`${appPath}/fork`), 'live again once it has a revision');
+    });
+
+    await check('a site pointing at a revision that is not its own is not live: nothing of it is copied', async () => {
+        const other = await spaces.create(viewer(alice), { name: 'Other site', files: [{ path: 'index.html', content: '<h1>OTHER-SITE</h1>' }] });
+        const otherPub = await spaces.publish(viewer(alice), await spaces.get(other.id));
+        await setPointer(otherPub.deploy.deploy.id);
+        assert.strictEqual(await appApi(), 404);
+        assert.ok(!(await appPage(bob)).includes(`${appPath}/fork`));
+        const before = await owned(bob);
+        assert.strictEqual((await fork(appPath, bob)).status, 403);
+        assert.strictEqual(await owned(bob), before, 'no copy was made');
+        await setPointer(first.deploy.deploy.id);
+    });
+
+    await check('taken down: the page shows no Open or frame, says why, and the API and a fork refuse; lifted, all three are back', async () => {
+        await hosting.takedowns.takeDown(staff, 'site', site.id, 'review');
+        assert.strictEqual(await appApi(), 451);
+        const page = await appPage(bob);
+        assert.ok(!opens(page), 'no Open or frame pointing at a 451');
+        assert.ok(page.includes('OpenVibe.Space staff took it down'));
+        assert.strictEqual((await fork(appPath, bob)).status, 403);
+        await hosting.takedowns.lift(staff, 'site', site.id, 'ok');
+        assert.strictEqual(await appApi(), 200);
+        assert.ok(opens(await appPage(bob)));
+        assert.deepStrictEqual(await forkOf(bob), [['index.html', '<h1>V1</h1>']]);
+    });
+
+    await check('its site removed in hosting: the page shows no Open or frame and the API and a fork refuse', async () => {
+        await hosting.sites.remove(viewer(alice), site.id, { deploys: hosting.deploys });
+        assert.strictEqual(await appApi(), 404);
+        // The space page stays readable (its share row still says Everyone), but there is nothing to open or copy.
+        const page = await appPage(bob);
+        assert.ok(!opens(page));
+        assert.ok(!page.includes(`${appPath}/fork`));
+        assert.strictEqual((await fork(appPath, bob)).status, 403);
+    });
+
+    await check('a space deleted by its maker is gone everywhere: page, API and a fork', async () => {
+        await spaces.remove(viewer(alice), await spaces.get(app.id));
+        assert.strictEqual(await appApi(), 404);
+        assert.strictEqual((await get(appPath, bob)).status, 404);
+        assert.strictEqual((await fork(appPath, bob)).status, 404);
     });
 
     await done();

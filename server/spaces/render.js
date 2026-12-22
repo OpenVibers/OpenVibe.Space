@@ -189,8 +189,12 @@ function authorOf(space) {
         : label;
 }
 
-function spacePage({ viewer, space, owner, url, csrf, forkedFrom, canFork = false }) {
-    const live = Boolean(space.site_id);
+/**
+ * live: spaces.publication(space).live, the caller's answer (a space whose site is removed, taken down or has no
+ * revision has a site_id but nothing to open: no Open, no frame, no address to share). takenDown: staff hold it.
+ */
+function spacePage({ viewer, space, owner, url, csrf, forkedFrom, canFork = false, live = false, takenDown = false }) {
+    const withdrawn = !live && Boolean(space.site_id);
     const share = kit.share({ title: space.name, url: live && url ? url : null, text: space.description || '', kind: 'space', id: space.id });
     const actions = [
         live ? `<a class="sp-btn" href="${esc(url)}" rel="noopener"><i class="ovg-fill" data-ov-icon="open" aria-hidden="true"></i> Open</a>` : '', share,
@@ -200,11 +204,13 @@ function spacePage({ viewer, space, owner, url, csrf, forkedFrom, canFork = fals
             : `<a class="sp-btn sp-btn-quiet" href="${signInHref(`/spaces/${space.slug}`)}"><i class="ovg-fill" data-ov-icon="branch" aria-hidden="true"></i> Sign in to fork</a>`,
     ].join('');
     const body = `<div class="sp-wrap">
-  <p class="eyebrow">${live ? 'Space' : 'Draft space'}</p>
+  <p class="eyebrow">${live || withdrawn ? 'Space' : 'Draft space'}</p>
   <div class="sp-head">${kit.pageHead({ title: `${space.name}`, icon: 'home', back: { href: '/', label: 'Home' } })}<div class="sp-actions">${actions}</div></div>
   <p class="sp-lede">${esc(space.description || 'No description yet.')}</p>
   <p class="sp-muted">by ${authorOf(space)}${forkedFrom ? ` · forked from <a href="/spaces/${esc(forkedFrom.slug)}">${esc(forkedFrom.name)}</a>` : ''}${space.forks ? ` · ${Number(space.forks)} fork${space.forks === 1 ? '' : 's'}` : ''}${live ? ` · <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>` : ''}</p>
   ${live ? `<div class="sp-frame"><iframe src="${esc(url)}" title="${esc(space.name)}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-by-user-activation"></iframe></div>`
+        : takenDown ? `<p class="sp-flash">This space is unavailable: OpenVibe.Space staff took it down after a report.</p>`
+        : withdrawn ? `<p class="sp-flash">This space is not online right now.</p>`
         : `<p class="sp-flash">This space is a draft: only its maker can open it, in the editor.</p>`}
   <h2 class="ovk-titled sp-subtitle">${sectionIcon('members')}What it can do when you sign in</h2>
   ${capList(caps(space)) || '<p class="sp-muted">Nothing: it does not use your account.</p>'}
