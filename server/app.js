@@ -178,6 +178,22 @@ async function createApp(opts = {}) {
         descriptor: require('./agent-descriptor'),
         render: require('./agent-pages').createAgentPages({ pages: require('./render/pages'), config, spaces: () => app.locals.ctx && app.locals.ctx.spaces }).renderPublicPage,
     });
+    // The site's own feed list (openvibe-shared/feed-source; plan §10c feed coverage v2): Network's one
+    // reader polls GET /api/v1/feed/public on every open site. The list is the public gallery's newest
+    // public spaces (published, active, not taken down); drafts and unlisted spaces stay out.
+    {
+        const { createFeedSource, FEED_PATH } = require('openvibe-shared/feed-source');
+        app.get(FEED_PATH, createFeedSource({ site: 'space', siteName: 'Space', origin: config.baseUrl, list: async ({ limit }) => {
+            const spaces = app.locals.ctx && app.locals.ctx.spaces;
+            const { spaces: rows = [] } = spaces ? await spaces.galleryFeed({ limit }) : {};
+            return rows.map((s) => ({
+                id: s.id, type: 'space', kind: 'update', title: s.name, text: s.description || '',
+                url: `${config.baseUrl}/spaces/${encodeURIComponent(s.slug)}`,
+                actor: s.owner_name || s.owner_username ? { name: s.owner_name || s.owner_username } : null,
+                at: s.published_at != null && Number.isFinite(Number(s.published_at)) ? new Date(Number(s.published_at)).toISOString() : null,
+            }));
+        } }));
+    }
     // The gallery and a public space's Markdown twins: before the hosting routes, which answer the HTML pages.
     // /spaces.md and /spaces/<name>.md, plus Accept: text/markdown negotiation on /spaces and /spaces/<name>.
     app.use((req, res, next) => {
