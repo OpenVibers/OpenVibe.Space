@@ -35,6 +35,19 @@ function quotaOut(q) {
     };
 }
 
+/**
+ * Where each limit comes from and the host's guards (plan 07 ID-03). 'standing' says the limit follows the owner's
+ * standing; it never says which level or factor, so a member learns nothing about the owner beyond the room itself.
+ */
+function roomOut(r) {
+    const source = {};
+    for (const [k, v] of Object.entries(quotaOut(r.source))) source[k] = v === 'override' ? 'override' : 'standing';
+    return {
+        source,
+        host_limits: { max_upload_bytes: r.host.maxUploadBytes, min_free_disk_bytes: r.host.minFreeBytes, scales: false },
+    };
+}
+
 function usageOut(u) {
     return { storage_bytes: u.storageBytes, objects: u.objects, deploys_last_24h: u.deploysLast24h, sites: u.sites, custom_domains: u.customDomains };
 }
@@ -113,4 +126,4 @@ function activation(a) {
     return { deploy_id: a.deploy_id, previous_deploy_id: a.previous_deploy_id || null, kind: a.kind, actor: a.actor, at: iso(a.created_at) };
 }
 
-module.exports = { project, takedownOut, quotaOut, usageOut, site, deploy, source, logLine, domain, activation, iso };
+module.exports = { project, takedownOut, quotaOut, roomOut, usageOut, site, deploy, source, logLine, domain, activation, iso };

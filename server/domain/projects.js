@@ -52,15 +52,35 @@ function createProjects({ store, config, access, blobs, takedowns, log = console
      * never outgrows what an upload may unpack.
      */
     async function quotaOf(project) {
+        return (await roomOf(project)).quota;
+    }
+
+    /**
+     * The room a member sees (plan 07 ID-03): each limit with where it comes from, 'override' (staff set it, exact) or
+     * 'standing' (follows the owner's standing), and the host's own guards, which never scale. It never carries the
+     * owner's level, factor or anything behind them; only the owner's own page may name their level (ownStanding).
+     */
+    async function roomOf(project) {
         const defaults = config.quotas[project.environment] || config.quotas.production;
         const row = await q.quotaRow.get(project.id) || {};
         const unpacked = (config.uploads && config.uploads.maxUnpackedBytes) || Infinity;
-        const out = {};
+        const quota = {};
+        const source = {};
         for (const [col, key] of Object.entries(QUOTA_FIELDS)) {
-            out[key] = row[col] != null ? row[col]
+            source[key] = row[col] != null ? 'override' : 'standing';
+            quota[key] = row[col] != null ? row[col]
                 : standing.scaledFor(project.owner_subject, defaults[key], key === 'maxFileBytes' ? { max: Math.max(defaults[key], unpacked) } : undefined);
         }
-        return out;
+        const up = config.uploads || {};
+        const host = { maxUploadBytes: up.maxUploadBytes || null, minFreeBytes: up.minFreeBytes || null };
+        return { quota, source, host };
+    }
+
+    /** The viewer's own standing name when they own the project, else null: never someone else's. */
+    function ownStanding(viewer, project) {
+        if (!viewer || viewer.kind !== 'user' || !viewer.subject || viewer.subject !== project.owner_subject) return null;
+        const d = standing.describeSubject(viewer.subject);
+        return d ? d.name : null;
     }
 
     async function usageOf(project) {
@@ -177,7 +197,7 @@ function createProjects({ store, config, access, blobs, takedowns, log = console
         return { deleted: true };
     }
 
-    return { get, create, listFor, members, setMember, removeMember, quotaOf, usageOf, setQuota, remove, QUOTA_FIELDS };
+    return { get, create, listFor, members, setMember, removeMember, quotaOf, roomOf, ownStanding, usageOf, setQuota, remove, QUOTA_FIELDS };
 }
 
 module.exports = { createProjects };

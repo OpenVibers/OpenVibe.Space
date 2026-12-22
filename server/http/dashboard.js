@@ -90,8 +90,10 @@ function createDashboard(ctx) {
         if (req.viewer.kind !== 'user') throw new ApiError(401, 'auth.required', 'sign in first');
         const project = await projects.get(req.params.id);
         const role = await access.authorize(project, req.viewer, 'read');
+        const room = await projects.roomOf(project);
         page(req, res, 200, project.name, pages.project({
-            project, role, sites: await sites.listForProject(project.id), quota: await projects.quotaOf(project), usage: await projects.usageOf(project),
+            project, role, sites: await sites.listForProject(project.id), quota: room.quota, usage: await projects.usageOf(project),
+            room, ownStanding: projects.ownStanding(req.viewer, project),
             members: await projects.members(project), csrf: csrfToken(config, req.viewer), siteUrl, viewer: req.viewer,
         }), takedownNotice(await ctx.takedowns.ofProject(project.id)) || notice(req));
     }));
