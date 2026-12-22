@@ -60,7 +60,7 @@ function llmsOptional() {
     const u = config.baseUrl;
     return [
         { title: 'Sitemap', url: `${u}/sitemap.xml` },
-        { title: 'Feeds', url: `${u}/feed.xml`, note: `RSS and Atom (${u}/feed.atom) for the newest public spaces` },
+        { title: 'Feeds', url: `${u}/feed.xml`, note: `RSS, Atom (${u}/feed.atom) and JSON Feed (${u}/feed.json) for the newest public spaces` },
         { title: 'Full text for language models', url: `${u}/llms-full.txt` },
     ];
 }
