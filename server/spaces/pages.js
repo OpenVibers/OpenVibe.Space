@@ -470,6 +470,70 @@ function createSpacesPages(ctx) {
             message: t && t.result && typeof t.result.answer === 'string' ? t.result.answer.slice(0, 300) : '',
         };
     }));
+    /**
+     * What the stream sends: the space's build as Space knows it (the watcher keeps the task's state), without asking
+     * Actor again. The agent's last words come from GET /agent once the task has ended.
+     */
+    const KEPT = ['running', 'waiting', 'done', 'failed'];
+    async function agentSnapshot(person, spaceId) {
+        const space = await spaces.get(spaceId);
+        if (!space || !space.agent_task_id) return { status: 'idle' };
+        const s = space.agent_task_state;
+        const publish = space.agent_publish_id ? await spaces.publishRequest(person, space.agent_publish_id) : null;
+        return {
+            status: KEPT.includes(s) ? s : (ctx.spaceAgent.stateOf(s) || 'running'),
+            task: space.agent_task_id,
+            files: await spaces.files(space),
+            publish: publish ? { id: publish.id, state: publish.state } : null,
+        };
+    }
+    // The editor follows the build as it happens (server/spaces/live.js): one event stream per open editor, a snapshot
+    // whenever the agent writes, its task changes or a publish is asked for or answered, and the end when it is done.
+    router.get('/spaces/:slug/agent/events', async (req, res) => {
+        let who;
+        try {
+            // Read by the editor on this site only (a stream carries no form token: EventSource sends no headers).
+            const from = req.get('sec-fetch-site');
+            if (from && from !== 'same-origin') throw new ApiError(403, 'form.invalid', 'this stream is for the editor on this site');
+            who = await editorOf(req);
+            if (who.guest || !who.space.agent_task_id) throw new ApiError(404, 'space.no_agent', 'no agent is building this space');
+        } catch (err) {
+            const status = err && Number.isInteger(err.status) ? err.status : 500;
+            if (status === 500) log.error('[Spaces editor]', err && err.stack ? err.stack : err);
+            return res.status(status).json({ error: { code: (err && err.code) || 'internal', message: status === 500 ? 'Something went wrong on our side' : err.message } });
+        }
+        const person = spaces.personOf(req.viewer).subject;
+        const spaceId = who.space.id;
+        let closed = false, pending = null, n = 0;
+        const off = ctx.spaceLive.listen(spaceId, () => { if (!closed && !pending) pending = setTimeout(send, 150); });
+        if (!off) return res.status(429).json({ error: { code: 'space.too_many_streams', message: 'this space is open in too many tabs' } });
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+        res.write('retry: 3000\n\n');
+        // A comment now and then keeps proxies from closing a quiet stream; a stream lives 15 minutes, then reconnects.
+        const beat = setInterval(() => { if (!closed) res.write(': still here\n\n'); }, 25_000);
+        const life = setTimeout(finish, 15 * 60_000);
+        if (beat.unref) beat.unref();
+        if (life.unref) life.unref();
+        function finish() {
+            if (closed) return;
+            closed = true;
+            clearTimeout(pending); clearInterval(beat); clearTimeout(life);
+            off();
+            res.end();
+        }
+        async function send() {
+            pending = null;
+            if (closed) return;
+            let snap;
+            try { snap = await agentSnapshot(person, spaceId); } catch (err) { log.warn('[Spaces editor] stream:', (err && err.message) || err); return; }
+            if (closed) return;
+            res.write(`id: ${++n}\nevent: agent\ndata: ${JSON.stringify(snap)}\n\n`);
+            // The task ended (or is gone): the editor reads the agent's last words and closes the stream.
+            if (!['running', 'waiting'].includes(snap.status)) finish();
+        }
+        res.on('close', finish);
+        send();
+    });
     router.post('/spaces/:slug/publish', ...api(async (req, res, who) => {
         // A guest draft is not published: it has no owner to publish under, and it is static.
         if (who.guest) throw new ApiError(403, 'space.guest_cannot_publish', 'a guest draft cannot be published; sign in and keep it first');

@@ -42,7 +42,9 @@ function slugBase(name) {
     return s.length >= 3 ? s : `space-${s}`.replace(/-+$/, '');
 }
 
-function createSpaces({ store, config, projects, sites, deploys, takedowns, outbox = null, log = console, sharing = null }) {
+function createSpaces({ store, config, projects, sites, deploys, takedowns, outbox = null, log = console, sharing = null, live = null }) {
+    /** The editor's event stream hears about a change to this space (server/spaces/live.js). */
+    const told = (spaceId) => { if (live) live.notify(spaceId); };
     const { db } = store;
     const limits = config.spaces;
     const q = {
@@ -332,6 +334,8 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     async function saveFiles(viewer, space, list, { source = 'editor' } = {}) {
         const checked = checkFiles(list);
         await writeFiles(space, checked, store.now(), { by: byOf(viewer), source });
+        // The agent wrote it: the open editor shows it now. The person's own saves are already on their page.
+        if (source === 'agent') told(space.id);
         return checked;
     }
 
@@ -506,10 +510,12 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     /** The task of the person's agent that builds this space, and what it is doing. */
     async function setAgentTask(space, taskId, state) {
         await q.setAgentTask.run(String(taskId || ''), String(state || 'queued'), store.now(), space.id);
+        told(space.id);
         return await get(space.id);
     }
     async function setAgentState(space, state) {
         await q.setAgentState.run(String(state || ''), store.now(), space.id);
+        told(space.id);
         return await get(space.id);
     }
     async function setAgentStep(space, stepId) {
@@ -529,6 +535,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
         const id = `apr_${ids.ulid(store.now())}`;
         await q.addPublish.run(id, space.id, person, store.now());
         await q.setAgentPublish.run(id, store.now(), space.id);
+        told(space.id);
         return { id, state: 'pending', url: null, reason: null };
     }
 
@@ -550,17 +557,20 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
         const now = store.now();
         if (decision === 'decline') {
             await q.decidePublish.run('declined', now, row.id);
+            told(row.space_id);
             return { state: 'declined', space: await get(row.space_id) };
         }
         const space = await get(row.space_id);
         try {
             const out = await publish(viewerOf(person, space), space);
             await q.decidePublish.run('approved', now, row.id);
+            told(row.space_id);
             return { state: 'approved', space: out.space, url: out.url };
         } catch (err) {
             // The person said yes, but the space could not go live (public hosting is not open yet, most of all).
             // The request remembers the answer and why it did not work.
             await q.decidePublish.run('failed', now, row.id);
+            told(row.space_id);
             return { state: 'failed', space, reason: (err && err.message) || 'the space could not be published' };
         }
     }

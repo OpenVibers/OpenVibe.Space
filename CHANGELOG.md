@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The editor is told how the build goes instead of asking** (plan 2026-10-22, "Follow Space builds and publish from the preview"): while the person's agent builds a space, the editor opens one event stream (`GET /spaces/:slug/agent/events`, the maker only, same site) and gets a snapshot each time the agent writes files, its task changes, or a publish is asked for or answered; the stream ends with the task and the editor reads the agent's last words once. The snapshot comes from what Space already knows (`server/spaces/live.js`, one in-process hub), so an open tab no longer asks Actor every three seconds. Without a stream (an old browser, more than eight tabs of one space) the page asks as before. `test/space-agent-follow.test.js`.
 - **Space's app icon, drawn on the shared corner scale** (plan AB.29, 2026-11-14): the tile is the network's dark
   ground with the OpenVibe mark in its heavy form, and its corner is now the scale's "round" one — 22.5 % of the
   side, the same number OpenVibe.Design's glyph export uses (`server/glyphs/rounding.js` there), so the menu's app

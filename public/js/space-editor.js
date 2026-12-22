@@ -251,7 +251,7 @@
         input.value = '';
         // The answer names a task of the person's own agent (plan 2026-10-22 §Z stage Z1): follow it in the bar, with
         // the preview left in view so the person watches the space change as the agent writes it.
-        if (j && j.task) { agent = { task: j.task, state: 'running' }; agentBar('running', prompt); openDock(); setTimeout(agentPoll, 1500); return; }
+        if (j && j.task) { agent = { task: j.task, state: 'running' }; agentBar('running', prompt); openDock(); follow(1500); return; }
         building(true, prompt);
         setTimeout(poll, 3000);
       }, function (err) { status(err.message, 'bad'); });
@@ -305,21 +305,44 @@
   }
   $('ed-agent-open').addEventListener('click', openDock);
   $('ed-agent-x').addEventListener('click', function () { $('ed-agent').hidden = true; });
+  /** Show where the task is, with what the agent wrote; true while it is still going. */
+  function agentShow(j) {
+    agentFiles(j.files);
+    var asking = j.publish && j.publish.state === 'pending';
+    if (j.status === 'running' || j.status === 'waiting') { agentBar(asking ? 'waiting' : 'running'); return true; }
+    if (j.status === 'done') agentBar('done', j.message || '');
+    else if (j.status === 'failed') agentBar('failed', j.message || '');
+    else $('ed-agent').hidden = true;
+    return false;
+  }
   function agentPoll() {
     if (!agent) return;
-    call('GET', '/agent').then(function (j) {
-      agentFiles(j.files);
-      var asking = j.publish && j.publish.state === 'pending';
-      if (j.status === 'running' || j.status === 'waiting') { agentBar(asking ? 'waiting' : 'running'); setTimeout(agentPoll, 3000); return; }
-      if (j.status === 'done') agentBar('done', j.message || '');
-      else if (j.status === 'failed') agentBar('failed', j.message || '');
-      else $('ed-agent').hidden = true;
-    }, function () { setTimeout(agentPoll, 5000); });
+    call('GET', '/agent').then(function (j) { if (agentShow(j)) setTimeout(agentPoll, 3000); }, function () { setTimeout(agentPoll, 5000); });
+  }
+  /**
+   * Follow the task: Space tells the page each time the agent writes, its task changes, or a publish is asked for
+   * or answered (an event stream). When the task ends, one last read brings the agent's words. Without a stream
+   * (an old browser, a refused one) the page asks every few seconds, as before.
+   */
+  var stream = null;
+  function follow(delay) {
+    if (stream) return;
+    if (!window.EventSource) { setTimeout(agentPoll, delay); return; }
+    stream = new EventSource(base + '/agent/events');
+    stream.addEventListener('agent', function (e) {
+      var j; try { j = JSON.parse(e.data); } catch (err) { return; }
+      if (agentShow(j)) return;
+      stream.close(); stream = null;
+      agentPoll();
+    });
+    stream.addEventListener('error', function () {
+      if (stream && stream.readyState === 2) { stream = null; setTimeout(agentPoll, delay); }
+    });
   }
   if (agent && (agent.state === 'running' || agent.state === 'waiting')) {
     agentBar(agent.state === 'waiting' ? 'waiting' : 'running', space.building_prompt || '');
     openDock();
-    setTimeout(agentPoll, 1500);
+    follow(1500);
   }
 
   // ── Settings ──
