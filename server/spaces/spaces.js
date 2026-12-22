@@ -12,6 +12,7 @@
  * previewing and the AI builder need no hosting: the preview runs in a sandboxed frame on the editor's own page.
  */
 const crypto = require('crypto');
+const fs = require('fs');
 const { ids } = require('openvibe-contracts');
 const { ApiError } = require('../http/errors');
 const guest = require('./guest');
@@ -42,7 +43,7 @@ function slugBase(name) {
     return s.length >= 3 ? s : `space-${s}`.replace(/-+$/, '');
 }
 
-function createSpaces({ store, config, projects, sites, deploys, takedowns, outbox = null, log = console, sharing = null }) {
+function createSpaces({ store, config, projects, sites, deploys, takedowns, blobs = null, outbox = null, log = console, sharing = null }) {
     const { db } = store;
     const limits = config.spaces;
     const q = {
@@ -438,16 +439,63 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     }
 
     /**
-     * A fork copies what its maker published, with a trail back to it. A draft someone was shown for review (Specific
-     * people, or Everyone with the link) is theirs to look at, not to copy: only its maker forks it before it is published.
+     * Whether a space is live right now, the one answer its API (server/spaces/api.js), its page and a fork share:
+     * published, its site active and not taken down. `site` is the active site (null when unpublished or the site is
+     * gone), `takedown` the takedown that holds it. A withdrawn space (unpublished, its site removed, or taken down)
+     * is not live; it is again once its maker republishes it or staff lift the takedown.
      */
-    const canFork = (viewer, space) => Boolean(space && (space.site_id || isOwner(viewer, space)));
+    async function publication(space) {
+        const none = { live: false, site: null, takedown: null };
+        if (!space || !space.site_id) return none;
+        const site = await sites.get(space.site_id);
+        if (!site || site.status !== 'active') return none;
+        const takedown = takedowns ? await takedowns.ofSite(site) : null;
+        return { live: !takedown && Boolean(site.active_deploy_id), site, takedown };
+    }
 
+    /**
+     * A fork copies what its maker published, with a trail back to it. A draft someone was shown for review (Specific
+     * people, or Everyone with the link) is theirs to look at, not to copy: only its maker forks it before it is
+     * published, and nobody else forks a space that is withdrawn or taken down.
+     */
+    async function canFork(viewer, space) {
+        if (!space) return false;
+        return isOwner(viewer, space) || (await publication(space)).live;
+    }
+
+    /** The files of the deploy a live site serves, as a space's text files (what anyone can already fetch from it). */
+    async function liveFiles(site) {
+        if (!blobs) throw new ApiError(503, 'space.fork_unavailable', 'forking is not available right now; try again later');
+        const rows = await deploys.filesOf(site.active_deploy_id);
+        if (rows.length > limits.maxFiles) throw new ApiError(422, 'space.too_many_files', `a space has at most ${limits.maxFiles} files`);
+        if (rows.reduce((n, r) => n + Number(r.size || 0), 0) > limits.maxBytes) throw new ApiError(413, 'space.too_large', `a space's files add up to at most ${Math.round(limits.maxBytes / 1024)} KB`);
+        const out = [];
+        for (const r of rows) {
+            const buf = await fs.promises.readFile(await blobs.ensure(site.project_id, r.sha256));
+            const content = buf.toString('utf8');
+            if (!Buffer.from(content, 'utf8').equals(buf)) throw new ApiError(422, 'space.fork_binary', `${r.path} is not a text file; a space is made of text files`);
+            out.push({ path: r.path, content });
+        }
+        return out;
+    }
+
+    /**
+     * The maker's fork is a full copy of their own space as it is now (draft files, AI instructions, template).
+     * Anyone else's copies only what is public: the files of the revision the live site serves (never unpublished
+     * edits) and what the space page shows (name, description, capabilities), not the maker's AI instructions.
+     */
     async function fork(viewer, space) {
-        if (!canFork(viewer, space)) throw new ApiError(403, 'space.fork_unpublished', 'this space is a draft: you can fork it once its maker publishes it');
+        let source;
+        if (isOwner(viewer, space)) {
+            source = { files: await files(space), instructions: space.instructions, template: space.template };
+        } else {
+            const pub = await publication(space);
+            if (!pub.live) throw new ApiError(403, 'space.fork_unpublished', 'this space is not published: you can fork it once its maker publishes it');
+            source = { files: await liveFiles(pub.site), instructions: '', template: null };
+        }
         const copy = await create(viewer, {
-            name: `${space.name}`.slice(0, 33) + ' (fork)', description: space.description, instructions: space.instructions,
-            capabilities: capsOf(space.capabilities), files: await files(space), template: space.template, forked_from: space.id,
+            name: `${space.name}`.slice(0, 33) + ' (fork)', description: space.description, instructions: source.instructions,
+            capabilities: capsOf(space.capabilities), files: source.files, template: source.template, forked_from: space.id,
         });
         await q.forked.run(space.id);
         return copy;
@@ -673,7 +721,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     async function mine(viewer) { return await q.mine.all(personOf(viewer).subject); }
 
     return {
-        CAPABILITIES, isSpaceId, get, getBySlug, forSite, load, isOwner, files, create, saveFiles, updateSettings, canFork, fork, versions, restoreVersion, versionFiles,
+        CAPABILITIES, isSpaceId, get, getBySlug, forSite, load, isOwner, files, create, saveFiles, updateSettings, publication, canFork, fork, versions, restoreVersion, versionFiles,
         proposeFiles, proposals, applyProposal, discardProposal,
         startBuild, finishBuild, failBuild, spend, used, canPublish, publish, unpublish, publishedFiles, remove, gallery, galleryFeed, peopleFeed, mine, hostnameOf, urlOf,
         personOf, capsOf, checkFiles, DAY, spacesProject,

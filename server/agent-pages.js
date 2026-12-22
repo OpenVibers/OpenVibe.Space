@@ -34,7 +34,7 @@ function createAgentPages({ pages, config, spaces: getSpaces = null }) {
             try {
                 const { space } = await spaces.load({ kind: 'anonymous' }, m[1], 'read');
                 if (!space.site_id || space.visibility !== 'public') return null;
-                return { html: spacesRender.spacePage({ viewer: null, space, owner: false, url: spaces.urlOf(space), csrf: '', forkedFrom: null }) };
+                return { html: spacesRender.spacePage({ viewer: null, space, owner: false, url: spaces.urlOf(space), csrf: '', forkedFrom: null, canFork: await spaces.canFork(null, space) }) };
             } catch { return null; }
         }
         return null;
