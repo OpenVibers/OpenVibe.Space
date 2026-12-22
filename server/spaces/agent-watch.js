@@ -19,6 +19,44 @@ function createAgentWatcher({ config, spaces, agent, steps = null, log = console
     let timer = null;
     let busy = false;
 
+    /**
+     * One space: ask Actor about its task. Only an answer about the task the space still has changes the space: a
+     * person may start a new task while Actor is being asked about the old one. Actor not answering is not an
+     * ending (agent.task throws): the space keeps its state and the next round asks again.
+     */
+    async function follow(space) {
+        const person = space.owner_subject;
+        const taskId = space.agent_task_id;
+        let t;
+        try {
+            t = await agent.task({ person, id: taskId });
+        } catch (err) {
+            log.warn('[Spaces agent] asking again next round:', (err && err.message) || err);
+            return;
+        }
+        // The space's state changes only while the space still has this task (setAgentState answers false when a
+        // new task took its place meanwhile); the Dock's step is this task's own (its id), so it is told either way.
+        if (!t) {
+            // Actor says the task is not there (a confirmed ending).
+            await spaces.setAgentState(space, 'failed', taskId);
+            if (steps) await steps.ended({ space, person, taskId, ok: false, reason: 'the task is gone' });
+            return;
+        }
+        const state = STATE[t.state] || 'running';
+        if (state !== space.agent_task_state) {
+            const current = await spaces.setAgentState(space, state, taskId);
+            if (current && state === 'running' && steps) await steps.working({ space, person, taskId });
+        }
+        if (state === 'done' || state === 'failed') {
+            if (steps) {
+                await steps.ended({
+                    space, person, taskId, ok: state === 'done',
+                    reason: state === 'done' ? null : (t.error && (t.error.detail || t.error.code)) || t.error || t.state || 'the task did not finish',
+                });
+            }
+        }
+    }
+
     /** One round: every space whose agent task is still open, asked about its task. */
     async function tick() {
         if (busy) return;
@@ -26,27 +64,7 @@ function createAgentWatcher({ config, spaces, agent, steps = null, log = console
         try {
             const rows = await spaces.agentRunning();
             for (const space of rows) {
-                const person = space.owner_subject;
-                const taskId = space.agent_task_id;
-                const t = await agent.task({ person, id: taskId });
-                if (!t) {
-                    await spaces.setAgentState(space, 'failed');
-                    if (steps) await steps.ended({ space, person, taskId, ok: false, reason: 'the task is gone' });
-                    continue;
-                }
-                const state = STATE[t.state] || 'running';
-                if (state !== space.agent_task_state) {
-                    await spaces.setAgentState(space, state);
-                    if (state === 'running' && steps) await steps.working({ space, person, taskId });
-                }
-                if (state === 'done' || state === 'failed') {
-                    if (steps) {
-                        await steps.ended({
-                            space, person, taskId, ok: state === 'done',
-                            reason: state === 'done' ? null : (t.error && (t.error.detail || t.error.code)) || t.error || t.state || 'the task did not finish',
-                        });
-                    }
-                }
+                try { await follow(space); } catch (err) { log.warn('[Spaces agent]', (err && err.message) || err); }
             }
         } catch (err) {
             log.warn('[Spaces agent]', (err && err.message) || err);

@@ -54,17 +54,35 @@ function meter(label, used, limit, fmt = (x) => esc(x)) {
         + `<div class="hd-meter__bar hd-meter__bar--${tone}" role="img" aria-label="${pct}% used"><span style="width:${pct}%"></span></div></div>`;
 }
 
-function quotaTable(quota, usage) {
-    return `<div class="hd-meters">
-${meter('Storage', usage.storageBytes, quota.storageBytes, bytes)}
-${meter('Deploys in the last 24 h', usage.deploysLast24h, quota.deploysPerDay)}
-${meter('Sites', usage.sites, quota.sites)}
-${meter('Custom domains', usage.customDomains, quota.customDomains)}
+/**
+ * The project's room (plan 07 ID-03): its limits, the ones staff set marked as exact, and the host's guards, which are
+ * the same for everyone. It never names the owner's level; `own` is the viewer's own level name when they own it.
+ */
+function quotaTable(quota, usage, room = null, own = null) {
+    const set = (key) => {
+        const from = room && room.source[key];
+        return from === 'override' ? ` ${badge('set by staff')}` : from === 'environment' ? ` ${badge('not in a sandbox')}` : '';
+    };
+    const host = room && room.host;
+    // Each upload method's own cap: a configured 0 refuses deploys sent whole, so it says so rather than hiding it.
+    const direct = host && host.directMaxBytes != null
+        ? `<div><dt>Deploy sent whole</dt><dd>${host.directMaxBytes > 0 ? `${bytes(host.directMaxBytes)} in one request` : 'Off: send it in pieces'}</dd></div>` : '';
+    const pieces = host && host.pieceMaxBytes ? `<div><dt>Deploy sent in pieces</dt><dd>${bytes(host.pieceMaxBytes)} per request</dd></div>` : '';
+    const disk = host && host.minFreeBytes ? `<div><dt>Disk guard</dt><dd>Deploys pause under ${bytes(host.minFreeBytes)} free</dd></div>` : '';
+    const hostFacts = direct || pieces || disk ? `<p class="hd-muted hd-room-note">The same for everyone, whatever the standing:</p>
+<dl class="hd-facts hd-facts--host">${direct}${pieces}${disk}</dl>` : '';
+    return `${room ? `<p class="hd-muted hd-room-note">${own ? `Your standing: <b>${esc(own)}</b>. ` : ''}These limits follow the owner's standing on OpenVibe. A limit set by staff stays exact.</p>` : ''}
+<div class="hd-meters">
+${meter(`Storage${set('storageBytes')}`, usage.storageBytes, quota.storageBytes, bytes)}
+${meter(`Deploys in the last 24 h${set('deploysPerDay')}`, usage.deploysLast24h, quota.deploysPerDay)}
+${meter(`Sites${set('sites')}`, usage.sites, quota.sites)}
+${meter(`Custom domains${set('customDomains')}`, usage.customDomains, quota.customDomains)}
 </div>
-<dl class="hd-facts"><div><dt>Files per deploy</dt><dd>${esc(Number(quota.maxFiles).toLocaleString('en-US'))}</dd></div><div><dt>Largest file</dt><dd>${bytes(quota.maxFileBytes)}</dd></div></dl>`;
+<dl class="hd-facts"><div><dt>Files per deploy</dt><dd>${esc(Number(quota.maxFiles).toLocaleString('en-US'))}${set('maxFiles')}</dd></div><div><dt>Largest file</dt><dd>${bytes(quota.maxFileBytes)}${set('maxFileBytes')}</dd></div></dl>
+${hostFacts}`;
 }
 
-function project({ project: p, role, sites, quota, usage, members, csrf, siteUrl, viewer = null }) {
+function project({ project: p, role, sites, quota, usage, members, csrf, siteUrl, viewer = null, room = null, ownStanding = null }) {
     // A member by name where we know it (12-16, UI note #1467: Members printed a raw principal ID): you are "You", with
     // your name; an app says it is one; anyone else keeps the ID, which is what the add form takes.
     const me = viewer && viewer.kind === 'user' ? viewer.subject : null;
@@ -90,7 +108,7 @@ ${role === 'owner' ? form(`/projects/${p.id}/members`, csrf, `<label class="hd-f
 <label class="hd-field">Role <select name="role"><option value="deployer">deployer</option><option value="maintainer">maintainer</option></select></label><button type="submit" class="hd-btn">Add or change</button>`, { cls: 'hd-form hd-form--row' }) : ''}`, { sub: 'Deployers upload and activate; maintainers also manage sites, domains and configuration.' })}
 </div>
 <aside class="hd-split__side">
-${card('Quotas', quotaTable(quota, usage))}
+${card('Limits', quotaTable(quota, usage, room, ownStanding))}
 </aside>
 </div>
 ${role === 'owner' || role === 'staff' ? card('Delete project', form(`/projects/${p.id}/delete`, csrf, '<button type="submit" class="hd-btn hd-btn--danger">Delete this project, its sites and every deploy</button>', { cls: 'hd-form', confirm: 'I understand every site stops at once' }), { cls: 'hd-card--danger', sub: 'Every site in it stops being served at once, and its deploys are deleted.' }) : ''}`;

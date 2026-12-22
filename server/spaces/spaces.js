@@ -42,7 +42,9 @@ function slugBase(name) {
     return s.length >= 3 ? s : `space-${s}`.replace(/-+$/, '');
 }
 
-function createSpaces({ store, config, projects, sites, deploys, takedowns, outbox = null, log = console, sharing = null }) {
+function createSpaces({ store, config, projects, sites, deploys, takedowns, outbox = null, log = console, sharing = null, live = null }) {
+    /** The editor's event stream hears about a change to this space (server/spaces/live.js). */
+    const told = (spaceId) => { if (live) live.notify(spaceId); };
     const { db } = store;
     const limits = config.spaces;
     const q = {
@@ -96,8 +98,9 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
                              ON CONFLICT (scope, day) DO UPDATE SET n = space_app_counters.n + 1 RETURNING n`),
         counterGet: db.prepare('SELECT n FROM space_app_counters WHERE scope = ? AND day = ?'),
         // The task of the person's own agent that builds this space (plan 2026-10-22 §Z stage Z1).
-        setAgentTask: db.prepare('UPDATE space_apps SET agent_task_id = ?, agent_task_state = ?, updated_at = ? WHERE id = ?'),
-        setAgentState: db.prepare('UPDATE space_apps SET agent_task_state = ?, updated_at = ? WHERE id = ?'),
+        // A new task starts with no publish request of its own; a state is written only for the task the space has.
+        setAgentTask: db.prepare('UPDATE space_apps SET agent_task_id = ?, agent_task_state = ?, agent_publish_id = NULL, updated_at = ? WHERE id = ?'),
+        setAgentState: db.prepare('UPDATE space_apps SET agent_task_state = ?, updated_at = ? WHERE id = ? AND agent_task_id = ?'),
         setAgentStep: db.prepare('UPDATE space_apps SET agent_step_id = ?, updated_at = ? WHERE id = ?'),
         setAgentPublish: db.prepare('UPDATE space_apps SET agent_publish_id = ?, updated_at = ? WHERE id = ?'),
         agentTasks: db.prepare("SELECT * FROM space_apps WHERE agent_task_id IS NOT NULL AND agent_task_state IN ('running','waiting') AND status = 'active'"),
@@ -332,6 +335,8 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     async function saveFiles(viewer, space, list, { source = 'editor' } = {}) {
         const checked = checkFiles(list);
         await writeFiles(space, checked, store.now(), { by: byOf(viewer), source });
+        // The agent wrote it: the open editor shows it now. The person's own saves are already on their page.
+        if (source === 'agent') told(space.id);
         return checked;
     }
 
@@ -506,11 +511,18 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     /** The task of the person's agent that builds this space, and what it is doing. */
     async function setAgentTask(space, taskId, state) {
         await q.setAgentTask.run(String(taskId || ''), String(state || 'queued'), store.now(), space.id);
+        told(space.id);
         return await get(space.id);
     }
-    async function setAgentState(space, state) {
-        await q.setAgentState.run(String(state || ''), store.now(), space.id);
-        return await get(space.id);
+    /**
+     * The state of the space's task `taskId` (the one the caller asked Actor about). Answers false and changes
+     * nothing when the space has another task by now: an answer about an older task never ends the new one.
+     */
+    async function setAgentState(space, state, taskId = space.agent_task_id) {
+        const r = await q.setAgentState.run(String(state || ''), store.now(), space.id, String(taskId || ''));
+        if (Number(r && r.changes) !== 1) return false;
+        told(space.id);
+        return true;
     }
     async function setAgentStep(space, stepId) {
         await q.setAgentStep.run(String(stepId || ''), store.now(), space.id);
@@ -525,10 +537,15 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
      */
     async function askPublish(person, space) {
         const pending = await q.publishPending.get(space.id);
-        if (pending) return { id: pending.id, state: 'pending', url: null, reason: null };
+        if (pending) {
+            // A request still waiting from an earlier task is this task's question now.
+            if (space.agent_publish_id !== pending.id) { await q.setAgentPublish.run(pending.id, store.now(), space.id); told(space.id); }
+            return { id: pending.id, state: 'pending', url: null, reason: null };
+        }
         const id = `apr_${ids.ulid(store.now())}`;
         await q.addPublish.run(id, space.id, person, store.now());
         await q.setAgentPublish.run(id, store.now(), space.id);
+        told(space.id);
         return { id, state: 'pending', url: null, reason: null };
     }
 
@@ -550,17 +567,20 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
         const now = store.now();
         if (decision === 'decline') {
             await q.decidePublish.run('declined', now, row.id);
+            told(row.space_id);
             return { state: 'declined', space: await get(row.space_id) };
         }
         const space = await get(row.space_id);
         try {
             const out = await publish(viewerOf(person, space), space);
             await q.decidePublish.run('approved', now, row.id);
+            told(row.space_id);
             return { state: 'approved', space: out.space, url: out.url };
         } catch (err) {
             // The person said yes, but the space could not go live (public hosting is not open yet, most of all).
             // The request remembers the answer and why it did not work.
             await q.decidePublish.run('failed', now, row.id);
+            told(row.space_id);
             return { state: 'failed', space, reason: (err && err.message) || 'the space could not be published' };
         }
     }

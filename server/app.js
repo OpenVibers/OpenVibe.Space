@@ -308,11 +308,13 @@ async function createApp(opts = {}) {
                 guid: `urn:openvibe.space:${s.id}`,
                 description,
                 published,
-                updated: published,
+                // JSON Feed omits the optional date_modified: editor saves and private setting edits do not change the
+                // public feed; public metadata changes update the entry/ETag naturally. RSS/Atom keep their existing clock.
+                ...(format === 'json' ? {} : { updated: published }),
                 author: format === 'rss' ? 'noreply@openvibe.space' : String(author),
             };
         });
-        const self = `${config.baseUrl}/feed.${format === 'rss' ? 'xml' : 'atom'}`;
+        const self = `${config.baseUrl}/feed.${format === 'rss' ? 'xml' : format === 'atom' ? 'atom' : 'json'}`;
         const xml = seo.feedXml({
             title: 'OpenVibe.Space: newest public spaces',
             link: `${config.baseUrl}/spaces`,
@@ -321,10 +323,11 @@ async function createApp(opts = {}) {
             selfUrl: self,
             items,
         }, { format });
-        return sendFeed(req, res, format === 'rss' ? 'application/rss+xml' : 'application/atom+xml', xml);
+        return sendFeed(req, res, format === 'rss' ? 'application/rss+xml' : format === 'atom' ? 'application/atom+xml' : 'application/feed+json', xml);
     }
     app.get('/feed.xml', wrap(async (req, res) => sendSpaceFeed(req, res, 'rss')));
     app.get('/feed.atom', wrap(async (req, res) => sendSpaceFeed(req, res, 'atom')));
+    app.get('/feed.json', wrap(async (req, res) => sendSpaceFeed(req, res, 'json')));
 
     // ── Pages ────────────────────────────────────────────────
     // The public home page: what works now and what comes next.

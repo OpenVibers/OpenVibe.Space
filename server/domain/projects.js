@@ -11,6 +11,7 @@ const { ids } = require('openvibe-contracts');
 const { newId, isId } = require('../ids');
 const { ApiError } = require('../http/errors');
 const { principalOf } = require('./access');
+const { PART_MAX_BYTES } = require('./uploads');
 const standing = require('../standing');
 
 const NAME_MAX = 80;
@@ -49,18 +50,47 @@ function createProjects({ store, config, access, blobs, takedowns, log = console
     /**
      * The effective quota: the project's override where set (staff set it, it stays exact), else the environment's
      * default scaled by the owner's standing (12-11: a Regular ×4, a Trusted owner ×8, a sanctioned one ×0.5). One file
-     * never outgrows what an upload may unpack.
+     * never outgrows what an upload may unpack. What the environment forbids is 0 whatever staff set (a sandbox takes
+     * no custom domain: domains.add refuses it).
      */
     async function quotaOf(project) {
+        return (await roomOf(project)).quota;
+    }
+
+    /**
+     * The room a member sees (plan 07 ID-03): each limit with where it comes from, 'override' (staff set it, exact),
+     * 'standing' (follows the owner's standing) or 'environment' (the project's environment forbids it: 0, whatever
+     * staff set), and the host's own guards, which never scale: the most one request may carry for a deploy sent
+     * whole (SPACE_MAX_UPLOAD_BYTES; 0 refuses every such upload, so it reads 0) and for each request of a deploy sent
+     * in pieces (PART_MAX_BYTES), and the disk guard (null when SPACE_MIN_FREE_BYTES turns it off). It never carries
+     * the owner's level, factor or anything behind them; only the owner's own page may name their level (ownStanding).
+     */
+    async function roomOf(project) {
         const defaults = config.quotas[project.environment] || config.quotas.production;
         const row = await q.quotaRow.get(project.id) || {};
         const unpacked = (config.uploads && config.uploads.maxUnpackedBytes) || Infinity;
-        const out = {};
+        const quota = {};
+        const source = {};
         for (const [col, key] of Object.entries(QUOTA_FIELDS)) {
-            out[key] = row[col] != null ? row[col]
+            if (key === 'customDomains' && project.environment === 'sandbox') { quota[key] = 0; source[key] = 'environment'; continue; }
+            source[key] = row[col] != null ? 'override' : 'standing';
+            quota[key] = row[col] != null ? row[col]
                 : standing.scaledFor(project.owner_subject, defaults[key], key === 'maxFileBytes' ? { max: Math.max(defaults[key], unpacked) } : undefined);
         }
-        return out;
+        const up = config.uploads || {};
+        const host = {
+            directMaxBytes: Number.isFinite(up.maxUploadBytes) ? Math.max(0, up.maxUploadBytes) : null,
+            pieceMaxBytes: PART_MAX_BYTES,
+            minFreeBytes: Number.isFinite(up.minFreeBytes) && up.minFreeBytes > 0 ? up.minFreeBytes : null,
+        };
+        return { quota, source, host };
+    }
+
+    /** The viewer's own standing name when they own the project, else null: never someone else's. */
+    function ownStanding(viewer, project) {
+        if (!viewer || viewer.kind !== 'user' || !viewer.subject || viewer.subject !== project.owner_subject) return null;
+        const d = standing.describeSubject(viewer.subject);
+        return d ? d.name : null;
     }
 
     async function usageOf(project) {
@@ -177,7 +207,7 @@ function createProjects({ store, config, access, blobs, takedowns, log = console
         return { deleted: true };
     }
 
-    return { get, create, listFor, members, setMember, removeMember, quotaOf, usageOf, setQuota, remove, QUOTA_FIELDS };
+    return { get, create, listFor, members, setMember, removeMember, quotaOf, roomOf, ownStanding, usageOf, setQuota, remove, QUOTA_FIELDS };
 }
 
 module.exports = { createProjects };
