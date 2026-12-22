@@ -34,6 +34,7 @@ const templates = require('./templates');
 const render = require('./render');
 const contentCheck = require('./content-check');
 const { sdkSource } = require('./sdk');
+const { TASK_ID } = require('./agent');
 
 const BUILD_STALE = 10 * 60 * 1000;
 const STATE_RE = /^[A-Za-z0-9_-]{8,100}$/;
@@ -458,7 +459,9 @@ function createSpacesPages(ctx) {
         // A guest draft has no agent (there is no person to run one).
         if (who.guest || !space.agent_task_id) return { status: 'idle' };
         const person = spaces.personOf(req.viewer);
-        const t = await ctx.spaceAgent.task({ person: person.subject, id: space.agent_task_id });
+        // Actor not answering is not an ending: the page shows the state Space keeps (the watcher asks again).
+        let t = null;
+        try { t = await ctx.spaceAgent.task({ person: person.subject, id: space.agent_task_id }); } catch { t = null; }
         const status = t ? (ctx.spaceAgent.stateOf(t.state) || 'running') : (space.agent_task_state || 'running');
         const fresh = await spaces.get(space.id);
         const publish = space.agent_publish_id ? await spaces.publishRequest(person.subject, space.agent_publish_id) : null;
@@ -471,13 +474,16 @@ function createSpacesPages(ctx) {
         };
     }));
     /**
-     * What the stream sends: the space's build as Space knows it (the watcher keeps the task's state), without asking
-     * Actor again. The agent's last words come from GET /agent once the task has ended.
+     * What the stream sends: the build of one task as Space knows it (the watcher keeps the task's state), without
+     * asking Actor again. When the space has another task by now, the snapshot says so ('replaced', naming the space's
+     * task) instead of showing the new task's files and state as the old one's. The agent's last words come from
+     * GET /agent once the task has ended.
      */
     const KEPT = ['running', 'waiting', 'done', 'failed'];
-    async function agentSnapshot(person, spaceId) {
+    async function agentSnapshot(person, spaceId, taskId) {
         const space = await spaces.get(spaceId);
         if (!space || !space.agent_task_id) return { status: 'idle' };
+        if (space.agent_task_id !== taskId) return { status: 'replaced', task: space.agent_task_id };
         const s = space.agent_task_state;
         const publish = space.agent_publish_id ? await spaces.publishRequest(person, space.agent_publish_id) : null;
         return {
@@ -487,8 +493,9 @@ function createSpacesPages(ctx) {
             publish: publish ? { id: publish.id, state: publish.state } : null,
         };
     }
-    // The editor follows the build as it happens (server/spaces/live.js): one event stream per open editor, a snapshot
-    // whenever the agent writes, its task changes or a publish is asked for or answered, and the end when it is done.
+    // The editor follows the build as it happens (server/spaces/live.js): one event stream per open editor and task
+    // (?task=, the space's task when absent), a snapshot whenever the agent writes, its task changes or a publish is
+    // asked for or answered, and the end when it is done or another task took its place.
     router.get('/spaces/:slug/agent/events', async (req, res) => {
         let who;
         try {
@@ -504,8 +511,16 @@ function createSpacesPages(ctx) {
         }
         const person = spaces.personOf(req.viewer).subject;
         const spaceId = who.space.id;
-        let closed = false, pending = null, n = 0;
-        const off = ctx.spaceLive.listen(spaceId, () => { if (!closed && !pending) pending = setTimeout(send, 150); });
+        const asked = typeof req.query.task === 'string' && TASK_ID.test(req.query.task) ? req.query.task : null;
+        const taskId = asked || who.space.agent_task_id;
+        // One snapshot is read and written at a time, so an older one (a slow read) never lands after a newer one;
+        // a change told while one is being read is read again after it.
+        let closed = false, pending = null, reading = false, again = false, n = 0;
+        const off = ctx.spaceLive.listen(spaceId, () => {
+            if (closed) return;
+            if (reading) { again = true; return; }
+            if (!pending) pending = setTimeout(send, 150);
+        });
         if (!off) return res.status(429).json({ error: { code: 'space.too_many_streams', message: 'this space is open in too many tabs' } });
         res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
         res.write('retry: 3000\n\n');
@@ -524,12 +539,24 @@ function createSpacesPages(ctx) {
         async function send() {
             pending = null;
             if (closed) return;
+            reading = true; again = false;
             let snap;
-            try { snap = await agentSnapshot(person, spaceId); } catch (err) { log.warn('[Spaces editor] stream:', (err && err.message) || err); return; }
+            try {
+                snap = await agentSnapshot(person, spaceId, taskId);
+            } catch (err) {
+                // Space could not read it this time: the stream ends without an ending, and the browser opens it
+                // again by itself (retry: 3000) and is sent a fresh snapshot. Nothing is left unsaid.
+                log.warn('[Spaces editor] stream:', (err && err.message) || err);
+                reading = false;
+                finish();
+                return;
+            }
+            reading = false;
             if (closed) return;
             res.write(`id: ${++n}\nevent: agent\ndata: ${JSON.stringify(snap)}\n\n`);
-            // The task ended (or is gone): the editor reads the agent's last words and closes the stream.
-            if (!['running', 'waiting'].includes(snap.status)) finish();
+            // The task ended, is gone or was replaced: the editor reads the agent's last words and closes the stream.
+            if (!['running', 'waiting'].includes(snap.status)) { finish(); return; }
+            if (again && !pending) pending = setTimeout(send, 0);
         }
         res.on('close', finish);
         send();

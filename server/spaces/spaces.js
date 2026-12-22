@@ -98,8 +98,9 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
                              ON CONFLICT (scope, day) DO UPDATE SET n = space_app_counters.n + 1 RETURNING n`),
         counterGet: db.prepare('SELECT n FROM space_app_counters WHERE scope = ? AND day = ?'),
         // The task of the person's own agent that builds this space (plan 2026-10-22 §Z stage Z1).
-        setAgentTask: db.prepare('UPDATE space_apps SET agent_task_id = ?, agent_task_state = ?, updated_at = ? WHERE id = ?'),
-        setAgentState: db.prepare('UPDATE space_apps SET agent_task_state = ?, updated_at = ? WHERE id = ?'),
+        // A new task starts with no publish request of its own; a state is written only for the task the space has.
+        setAgentTask: db.prepare('UPDATE space_apps SET agent_task_id = ?, agent_task_state = ?, agent_publish_id = NULL, updated_at = ? WHERE id = ?'),
+        setAgentState: db.prepare('UPDATE space_apps SET agent_task_state = ?, updated_at = ? WHERE id = ? AND agent_task_id = ?'),
         setAgentStep: db.prepare('UPDATE space_apps SET agent_step_id = ?, updated_at = ? WHERE id = ?'),
         setAgentPublish: db.prepare('UPDATE space_apps SET agent_publish_id = ?, updated_at = ? WHERE id = ?'),
         agentTasks: db.prepare("SELECT * FROM space_apps WHERE agent_task_id IS NOT NULL AND agent_task_state IN ('running','waiting') AND status = 'active'"),
@@ -513,10 +514,15 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
         told(space.id);
         return await get(space.id);
     }
-    async function setAgentState(space, state) {
-        await q.setAgentState.run(String(state || ''), store.now(), space.id);
+    /**
+     * The state of the space's task `taskId` (the one the caller asked Actor about). Answers false and changes
+     * nothing when the space has another task by now: an answer about an older task never ends the new one.
+     */
+    async function setAgentState(space, state, taskId = space.agent_task_id) {
+        const r = await q.setAgentState.run(String(state || ''), store.now(), space.id, String(taskId || ''));
+        if (Number(r && r.changes) !== 1) return false;
         told(space.id);
-        return await get(space.id);
+        return true;
     }
     async function setAgentStep(space, stepId) {
         await q.setAgentStep.run(String(stepId || ''), store.now(), space.id);
@@ -531,7 +537,11 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
      */
     async function askPublish(person, space) {
         const pending = await q.publishPending.get(space.id);
-        if (pending) return { id: pending.id, state: 'pending', url: null, reason: null };
+        if (pending) {
+            // A request still waiting from an earlier task is this task's question now.
+            if (space.agent_publish_id !== pending.id) { await q.setAgentPublish.run(pending.id, store.now(), space.id); told(space.id); }
+            return { id: pending.id, state: 'pending', url: null, reason: null };
+        }
         const id = `apr_${ids.ulid(store.now())}`;
         await q.addPublish.run(id, space.id, person, store.now());
         await q.setAgentPublish.run(id, store.now(), space.id);

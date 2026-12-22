@@ -315,28 +315,51 @@
     else $('ed-agent').hidden = true;
     return false;
   }
-  function agentPoll() {
-    if (!agent) return;
-    call('GET', '/agent').then(function (j) { if (agentShow(j)) setTimeout(agentPoll, 3000); }, function () { setTimeout(agentPoll, 5000); });
-  }
   /**
    * Follow the task: Space tells the page each time the agent writes, its task changes, or a publish is asked for
-   * or answered (an event stream). When the task ends, one last read brings the agent's words. Without a stream
-   * (an old browser, a refused one) the page asks every few seconds, as before.
+   * or answered (an event stream for that one task). When the task ends, one last read brings the agent's words.
+   * Without a stream (an old browser, a refused one) the page asks every few seconds, as before.
+   *
+   * Each follow is one generation for one task: a new task (from here, or another tab) starts a new one, and anything
+   * that comes back for an earlier generation (a late event, a slow read, a poll still in flight) changes nothing.
    */
-  var stream = null;
+  var stream = null, followGen = 0;
+  function agentPoll(gen, task) {
+    if (!agent || gen !== followGen) return;
+    call('GET', '/agent').then(function (j) {
+      if (gen !== followGen) return;
+      // The space has another task by now (started in another tab): follow that one.
+      if (j && j.task && j.task !== task) { adopt(j.task); return; }
+      if (agentShow(j)) setTimeout(function () { agentPoll(gen, task); }, 3000);
+    }, function () { if (gen === followGen) setTimeout(function () { agentPoll(gen, task); }, 5000); });
+  }
+  /** Another task took this space's place: the bar shows that one, without the earlier task's words. */
+  function adopt(task) {
+    agent = { task: task, state: 'running' };
+    agentBar('running', '');
+    follow(0);
+  }
   function follow(delay) {
-    if (stream) return;
-    if (!window.EventSource) { setTimeout(agentPoll, delay); return; }
-    stream = new EventSource(base + '/agent/events');
-    stream.addEventListener('agent', function (e) {
+    var gen = ++followGen;
+    if (stream) { stream.close(); stream = null; }
+    if (!agent || !agent.task) return;
+    var task = agent.task;
+    if (!window.EventSource) { setTimeout(function () { agentPoll(gen, task); }, delay); return; }
+    var es = stream = new EventSource(base + '/agent/events?task=' + encodeURIComponent(task));
+    es.addEventListener('agent', function (e) {
+      if (gen !== followGen) { es.close(); return; }
       var j; try { j = JSON.parse(e.data); } catch (err) { return; }
+      if (j.status === 'replaced') { es.close(); stream = null; if (j.task) adopt(j.task); else $('ed-agent').hidden = true; return; }
+      if (j.task && j.task !== task) return;
       if (agentShow(j)) return;
-      stream.close(); stream = null;
-      agentPoll();
+      es.close(); stream = null;
+      agentPoll(gen, task);
     });
-    stream.addEventListener('error', function () {
-      if (stream && stream.readyState === 2) { stream = null; setTimeout(agentPoll, delay); }
+    es.addEventListener('error', function () {
+      if (gen !== followGen) { es.close(); return; }
+      // A stream that ended without an ending reconnects by itself (and is sent a fresh snapshot); one that was
+      // refused is closed, and the page asks instead.
+      if (es.readyState === 2) { stream = null; setTimeout(function () { agentPoll(gen, task); }, delay); }
     });
   }
   if (agent && (agent.state === 'running' || agent.state === 'waiting')) {
