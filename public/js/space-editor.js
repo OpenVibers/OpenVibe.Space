@@ -455,6 +455,8 @@
     if (!confirm('Delete "' + space.name + '" for good? Its files, lists and everyone\'s saved data in it go too.')) return;
     call('POST', '/delete').then(function () { dirty = false; location.href = guest ? '/spaces/guest' : '/spaces/mine'; }, function (e) { alert(e.message); });
   });
+  // Opened on a published space: where its address stands, from the check the page was made with.
+  if (publishBtn && space.published && boot.live && boot.live.url) liveShow(boot.live.live === true, boot.live.url);
   if (publishBtn && !boot.canPublish) publishBtn.title = 'Publishing at its own address opens with OpenVibe.Space\'s public hosting; the preview runs it now.';
 
   // Phone: the Preview / Code switch (desktop shows both side by side and hides it).

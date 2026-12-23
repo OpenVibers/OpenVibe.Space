@@ -359,7 +359,10 @@ function createSpacesPages(ctx) {
         const memory = await data.memory(space, 200).catch(() => null);
         const versions = await spaces.versions(space).catch(() => null);
         const proposals = await spaces.proposals(space).catch(() => null);
-        html(res, 200, render.editorPage({ space, schedules, memory, versions, proposals, files: await spaces.files(space), csrf: csrfOf(req), canPublish: spaces.canPublish(req.viewer), url: spaces.urlOf(space), aiOn: ai.enabled(), buildsLeft: await buildsLeft(req), templates: templates.list() }));
+        // Already published: the editor opens saying whether its own address serves it, from the same check as the
+        // Publish button (server/spaces/live-at.js). A check that fails says nothing either way, never "Live at".
+        const live = space.site_id ? await liveAt.check(space).catch((err) => { log.warn('[Spaces editor] live check:', (err && err.message) || err); return null; }) : null;
+        html(res, 200, render.editorPage({ space, schedules, memory, versions, proposals, live, files: await spaces.files(space), csrf: csrfOf(req), canPublish: spaces.canPublish(req.viewer), url: spaces.urlOf(space), aiOn: ai.enabled(), buildsLeft: await buildsLeft(req), templates: templates.list() }));
     }));
 
     router.post('/spaces/:slug/fork', ...action(async (req, res) => {
