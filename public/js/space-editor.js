@@ -305,9 +305,31 @@
   }
   $('ed-agent-open').addEventListener('click', openDock);
   $('ed-agent-x').addEventListener('click', function () { $('ed-agent').hidden = true; });
+  /**
+   * Where a publish stands, beside the preview: "Live at" only when Space found the space's own address serving its
+   * active deploy (live), not because publishing is allowed; an approved publish that failed says so. Shown once per
+   * change, so it does not overwrite what the page said since. An approved publish without an address is one the
+   * person unpublished since: it says nothing and does not mark the space published again.
+   */
+  var publishShown = '';
+  function publishShow(p) {
+    if (!p) return;
+    var key = p.id + ':' + p.state + ':' + (p.live ? 1 : 0);
+    if (key === publishShown) return;
+    publishShown = key;
+    if (p.state === 'failed') status('Your space couldn\u2019t go live. See your Dock for why.', 'bad');
+    else if (p.state === 'approved' && p.url) { space.published = true; publishLabel(); liveShow(p.live, p.url); }
+  }
+  function liveShow(live, url) {
+    if (!live || !url) { status('Published, but its address isn\u2019t showing it yet. Try again soon.'); return; }
+    status('', '');
+    statusEl.replaceChildren('Live at ');
+    var a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = url.replace(/^https?:\/\//, ''); statusEl.append(a);
+  }
   /** Show where the task is, with what the agent wrote; true while it is still going. */
   function agentShow(j) {
     agentFiles(j.files);
+    publishShow(j.publish);
     var asking = j.publish && j.publish.state === 'pending';
     if (j.status === 'running' || j.status === 'waiting') { agentBar(asking ? 'waiting' : 'running'); return true; }
     if (j.status === 'done') agentBar('done', j.message || '');
@@ -419,8 +441,7 @@
       status('Publishing…');
       return call('POST', '/publish').then(function (j) {
         space = Object.assign(space, j.space); publishLabel();
-        statusEl.replaceChildren('Live at ');
-        var a = document.createElement('a'); a.href = j.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = j.url.replace(/^https?:\/\//, ''); statusEl.append(a);
+        liveShow(j.live === true, j.url);
       }, function (e) { status('', ''); alert(e.message); });
     };
     if (dirty) save().then(go, function () {}); else go();
