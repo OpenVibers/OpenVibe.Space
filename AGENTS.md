@@ -13,7 +13,7 @@ header at `<name>.openvibe.website` and on verified custom domains.
   Space lacks, each request at most 64 MiB because Cloudflare refuses a body over 100 MB), `server/http/dashboard.js` (projects/sites/deploys/domains),
   `server/http/tenant.js` (Host-header serving), `server/registry/` (resource index/control).
 - **Spaces:** `server/spaces/` — `spaces.js`, `data.js`, `pages.js`, `render.js`, `sdk.js`
-  (the `/_openvibe/sdk.js` client), `ai.js`, `agent.js`, `live.js` (the editor's build event stream), `templates.js`, `functions-worker.js`
+  (the `/_openvibe/sdk.js` client), `ai.js`, `agent.js`, `live.js` (the editor's build event stream), `live-at.js` (whether a space's own address serves its active deploy), `templates.js`, `functions-worker.js`
   (QuickJS WebAssembly sandbox), `content-check.js`, `guest.js`.
 - **Pages:** `server/render/` (`website.js`, `hosting-pages.js`, `layout.js`, `pages.js`,
   `short.js`); the editor is `public/js/space-editor.js`; public assets in `public/assets`,
