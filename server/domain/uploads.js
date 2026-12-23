@@ -35,7 +35,7 @@
  * - a newer release holds an older release's claim for LEGACY_HOLD_MS from when it first sees it (lease_owner 'legacy',
  *   failure marks it held: an older release's next claim clears failure, which restarts the hold) and only then may take
  *   it over;
- * - a deploy an older release landed without its receipt (it stopped between the two) is found by its content and
+ * - a deploy an older release landed without its receipt (it stopped between the two) is found by its content and mode and
  *   recorded as this upload's receipt (legacyDeploy) before any finish publishes, and again inside the publishing
  *   transaction, so a retry answers that deploy instead of publishing the files a second time.
  *
@@ -79,6 +79,8 @@ const RENEW_MS = 20 * 1000;
 /** An older release's claim (no lease): how long a newer release leaves it to that release, from when it first sees it. */
 const LEGACY_HOLD_MS = 15 * 60 * 1000;
 const LEGACY = 'legacy';
+/** The line deploys.create logs for each mode (a LIKE pattern): an older release's deploy answers only an upload in its mode. */
+const MODE_LINE = { preview: 'preview: served only at /preview/%', activate: 'activated: the site now serves this deploy', ready: 'ready; not active until you activate it' };
 /** The failure an older release's held claim carries (its own GET shows it; a newer release reads the row as finishing). */
 const HELD = JSON.stringify({ status: 503, code: 'upload.held', message: 'Space was updated while this deploy was being published. Finish again: it publishes from the pieces already here, or answers the deploy that landed', retryable: true, deploy_id: null });
 /** Limits that refuse nothing: an upload's file list was validated when it began; here only its manifest's hash is wanted. */
@@ -151,12 +153,14 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         // The receipt of a deploy an older release landed and never recorded; not over a newer release's live claim.
         reconcile: db.prepare(`UPDATE space_uploads SET state = 'done', deploy_id = ?, failure = NULL, lease_owner = NULL, lease_until = NULL
                                WHERE id = ? AND (state IN ('open', 'finishing') OR ${LAPSED})`),
-        // A deploy of exactly this upload (its site, files, kind and the note its publish logs) that no upload names as
-        // its receipt and that no newer release published (those log "published from upload upl_…" and commit their
-        // receipt with them): only an older release's publish that stopped before writing the receipt leaves one.
+        // A deploy of exactly this upload (its site, files, kind, mode and the note its publish logs), still there (not
+        // deleted), that no upload names as its receipt and that no newer release published (those log "published from
+        // upload upl_…" and commit their receipt with them): only an older release's publish that stopped before writing
+        // the receipt leaves one. Its mode line (MODE_LINE) keeps a ready deploy from answering an activation, and back.
         landed: db.prepare(`SELECT d.id FROM space_deploys d
-                            WHERE d.site_id = ? AND d.manifest_sha256 = ? AND d.source = ? AND d.state <> 'failed' AND d.created_at >= ? AND d.id <> ?
+                            WHERE d.site_id = ? AND d.manifest_sha256 = ? AND d.source = ? AND d.state = 'ready' AND d.created_at >= ? AND d.id <> ?
                               AND EXISTS (SELECT 1 FROM space_deploy_logs l WHERE l.deploy_id = d.id AND l.message = ?)
+                              AND EXISTS (SELECT 1 FROM space_deploy_logs m WHERE m.deploy_id = d.id AND m.message LIKE ?)
                               AND NOT EXISTS (SELECT 1 FROM space_uploads u WHERE u.deploy_id = d.id)
                               AND NOT EXISTS (SELECT 1 FROM space_deploy_logs n WHERE n.deploy_id = d.id AND n.message LIKE 'published from upload upl\\_%')
                             ORDER BY d.created_at, d.id LIMIT 1`),
@@ -229,7 +233,8 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
             sum = built.manifestSha256;
         }
         const source = opts.preview ? 'preview' : (opts.source || 'files');
-        const row = await q.landed.get(s.site_id, sum, source, s.created_at, except, String(notes[notes.length - 1]).slice(0, 2000));
+        const mode = opts.preview ? MODE_LINE.preview : opts.activate ? MODE_LINE.activate : MODE_LINE.ready;
+        const row = await q.landed.get(s.site_id, sum, source, s.created_at, except, String(notes[notes.length - 1]).slice(0, 2000), mode);
         return row ? row.id : null;
     }
     function assertOpen(s) {
@@ -603,7 +608,11 @@ function createUploads({ store, config, deploys, sites, blobs, uploadGate = null
         const now = store.now();
         let removed = 0;
         for (const r of await q.expired.all(now)) {
-            if (running.has(r.id) || publishing(parse(r))) continue;
+            let row = parse(r);
+            // An older release's claim nothing has read: held from now like any other (or its landed deploy recorded),
+            // so it goes once the hold lapses instead of reading as a publish under way for ever.
+            if (row.state === 'finishing') row = await legacy(row);
+            if (running.has(r.id) || publishing(row)) continue;
             await fsp.rm(dirOf(r.id), { recursive: true, force: true });
             await q.drop.run(r.id);
             removed++;

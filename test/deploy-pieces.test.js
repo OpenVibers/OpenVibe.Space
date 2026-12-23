@@ -554,5 +554,64 @@ function multipart(files) {
         await t.api('DELETE', `/api/v1/uploads/${open}`, { as: alice });
     });
 
+    /** Begin an upload of one page in a mode ({ activate } or { preview }) and send it; -> its id. */
+    async function sentAs(text, mode) {
+        const page = Buffer.from(text);
+        const r = await t.api('POST', `/api/v1/sites/${site.id}/deploys`, { as: alice, json: { ...mode, files: [{ path: 'index.html', sha256: sha(page), size: page.length }] } });
+        assert.strictEqual(r.status, 202, r.text);
+        const id = r.json().upload.id;
+        const put = await t.api('PUT', `/api/v1/uploads/${id}/files/${sha(page)}`, { as: alice, body: page, headers: { 'content-type': 'application/octet-stream' } });
+        assert.strictEqual(put.status, 200, put.text);
+        return id;
+    }
+
+    await check('an older release\'s deploy is the receipt only of an upload in its mode: a ready deploy never answers an activation', async () => {
+        const V = lastViewer;
+        const text = '<!doctype html><h1>Ready and activate, the same files</h1>';
+        const toActivate = await sentAs(text, { activate: true });
+        const toReady = await sentAs(text, { activate: false });
+        // The older release publishes the ready one and stops before its receipt.
+        assert.strictEqual((await oldRelease.claim(toReady)).changes, 1);
+        const readyDeploy = await oldRelease.publish(V, toReady);
+        const live = await activeDeploy();
+        assert.notStrictEqual(live, readyDeploy, 'a ready deploy is not served');
+        const fin = await t.api('POST', `/api/v1/uploads/${toActivate}/finish`, { as: alice, json: {} });
+        assert.strictEqual(fin.status, 201, fin.text);
+        assert.notStrictEqual(fin.json().deploy.id, readyDeploy, 'the activation is not answered with the ready deploy');
+        assert.strictEqual(await activeDeploy(), fin.json().deploy.id, 'the activation activated');
+        const st = (await t.api('GET', `/api/v1/uploads/${toReady}`, { as: alice })).json().upload;
+        assert.strictEqual(st.state, 'done', 'the ready upload reconciles its own deploy');
+        assert.strictEqual(st.deploy_id, readyDeploy);
+    });
+
+    await check('a deleted deploy is never an upload\'s receipt: the upload is published again, not answered with nothing served', async () => {
+        const V = lastViewer;
+        const id = await sentAs('<!doctype html><h1>Landed, then deleted</h1>', { activate: false });
+        assert.strictEqual((await oldRelease.claim(id)).changes, 1);
+        const landed = await oldRelease.publish(V, id);
+        await t.ctx.deploys.remove(V, landed);
+        const st = (await t.api('GET', `/api/v1/uploads/${id}`, { as: alice })).json().upload;
+        assert.notStrictEqual(st.deploy_id, landed, 'the deleted deploy is not reconciled as the receipt');
+        assert.strictEqual(st.state, 'finishing', 'the older release\'s claim is held as any other');
+        t.clock.advance(LEGACY_HOLD_MS + 1000);
+        const fin = await t.api('POST', `/api/v1/uploads/${id}/finish`, { as: alice, json: {} });
+        assert.strictEqual(fin.status, 201, fin.text);
+        assert.notStrictEqual(fin.json().deploy.id, landed);
+        assert.strictEqual(fin.json().deploy.state, 'ready');
+    });
+
+    await check('the sweep removes an expired upload an older release claimed and nothing read since', async () => {
+        const id = await sent('<!doctype html><h1>Claimed, then abandoned</h1>');
+        assert.strictEqual((await oldRelease.claim(id)).changes, 1);
+        const row = async () => t.ctx.store.db.prepare('SELECT id FROM space_uploads WHERE id = ?').get(id);
+        t.clock.advance(24 * 3600 * 1000 + 1000);   // the upload expired; its claimant is long gone
+        await t.ctx.uploads.sweep();
+        assert.ok(await row(), 'not at once: the older release may still be publishing it');
+        t.clock.advance(LEGACY_HOLD_MS + 1000);
+        await t.ctx.uploads.sweep();
+        assert.strictEqual(await row(), undefined, 'the row goes once its hold lapsed');
+        assert.ok(!fs.existsSync(path.join(t.ctx.uploads.root, id)), 'and its pieces with it');
+    });
+
     done();
 })().catch((err) => { console.error(err); process.exit(1); });
