@@ -62,7 +62,7 @@ Load it before your own script:
 | Call | What it does |
 | --- | --- |
 | `await OV.ready` | Resolves once the SDK knows whether the visitor is signed in. |
-| `OV.user` | `null`, or `{ username, display_name, avatar_url }`. `OV.on('user', fn)` hears changes. |
+| `OV.user` | `null`, or `{ username, display_name, avatar_url }` (the picture goes by the account id, so it survives a rename). `OV.on('user', fn)` hears changes. |
 | `OV.signIn()`, `OV.signOut()` | Sends the visitor to openvibe.space to approve the space and back; forgets them here. |
 | `OV.items.list(collection, { limit, before })` | The shared list, newest first, readable by anyone: `[{ id, value, author, created_at, mine }]`. |
 | `OV.items.add(collection, value)` | Adds the signed-in visitor's item (any JSON up to 8 KB). |

@@ -22,7 +22,13 @@ const SDK = String.raw`(function () {
   var listeners = [];
   var OV = { __space: true, version: 1, space: { id: CFG.id, slug: CFG.slug, name: CFG.name }, user: null, preview: CFG.mode === 'preview' };
   function emit() { for (var i = 0; i < listeners.length; i++) { try { listeners[i](OV.user); } catch (e) { setTimeout(function () { throw e; }); } } }
-  function setUser(u) { OV.user = u ? { username: u.username, display_name: u.display_name || u.username, avatar_url: CFG.avatar.replace('{username}', encodeURIComponent(u.username)) } : null; emit(); }
+  // The picture goes by the account id when it is known, so it survives a rename; by the username only otherwise
+  // (a sign-in kept from before the id was sent).
+  function avatarOf(u) {
+    if (CFG.avatarSubject && /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(u.subject || '')) return CFG.avatarSubject.replace('{subject}', u.subject);
+    return CFG.avatar.replace('{username}', encodeURIComponent(u.username));
+  }
+  function setUser(u) { OV.user = u ? { username: u.username, display_name: u.display_name || u.username, avatar_url: avatarOf(u) } : null; emit(); }
   function fail(code, message) { var e = new Error(message || code); e.code = code; return e; }
   OV.on = function (name, fn) { if (name === 'user' && typeof fn === 'function') listeners.push(fn); return OV; };
 
@@ -160,13 +166,16 @@ const SDK = String.raw`(function () {
 })();
 `;
 
+/** Where the SDK points OV.user.avatar_url: by account id first, by username only when there is no id. */
+const avatars = (networkUrl) => ({ avatar: `${networkUrl}/avatar/{username}`, avatarSubject: `${networkUrl}/avatar/u/{subject}` });
+
 /** The SDK for a space (live) or for the editor's preview frame. */
-function sdkSource({ mode = 'live', space = null, api = '', avatar = '' } = {}) {
+function sdkSource({ mode = 'live', space = null, api = '', avatar = '', avatarSubject = '' } = {}) {
     const cfg = {
-        mode, api, avatar,
+        mode, api, avatar, avatarSubject,
         id: space ? space.id : 'preview', slug: space ? space.slug : 'preview', name: space ? space.name : 'Preview',
     };
     return SDK.replace('__CONFIG__', JSON.stringify(cfg).replace(/</g, '\\u003c'));
 }
 
-module.exports = { sdkSource };
+module.exports = { sdkSource, avatars };

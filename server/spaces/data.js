@@ -24,6 +24,9 @@ const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 const CHANNEL_RE = /^[A-Za-z0-9_]{1,40}$/;
+// A person's account id (usr_<ULID>): it survives a rename, so avatars go by it. Anything else (none, a space's own
+// "space:<id>", a malformed value) is no subject.
+const userSubject = (s) => (/^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(s || '') ? s : null);
 const httpsUrl = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null);
 const isoOf = (v) => { const t = Date.parse(/Z|[+-]\d\d:?\d\d$/.test(String(v)) ? v : `${String(v).replace(' ', 'T')}Z`); return Number.isFinite(t) ? new Date(t).toISOString() : null; };
 
@@ -91,7 +94,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
     const iso = (ms) => new Date(Number(ms)).toISOString();
     const itemOut = (r, person) => ({
         id: String(r.id), value: parse(r.value), author: { username: r.author_username, display_name: r.author_name || r.author_username,
-            subject: /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(r.author_subject || '') ? r.author_subject : null },
+            subject: userSubject(r.author_subject) },
         created_at: iso(r.created_at), updated_at: iso(r.updated_at || r.created_at), mine: Boolean(person && r.author_subject === person.subject),
     });
     const need = (ctx, cap) => {
@@ -248,7 +251,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
         const { space, person } = ctx;
         const a = args && typeof args === 'object' ? args : {};
         switch (op) {
-            case 'me': return person ? { username: person.username, display_name: person.name, capabilities: ctx.owner ? spaces.capsOf(space.capabilities) : ctx.capabilities } : null;
+            case 'me': return person ? { username: person.username, display_name: person.name, subject: userSubject(person.subject), capabilities: ctx.owner ? spaces.capsOf(space.capabilities) : ctx.capabilities } : null;
             case 'items.list': return await listItems(space, a.collection, { limit: a.limit, before: a.before }, person);
             case 'items.add': need(ctx, 'data'); return await addItem(space, person, a.collection, a.value);
             case 'items.set': need(ctx, 'data'); return await setItem(space, person, a.collection, a.value);
@@ -290,7 +293,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
         const t = now();
         await q.dropTokens.run(t);
         await q.addToken.run(sha(token), space.id, row.subject, row.username, row.display_name, row.capabilities, t, t + TOKEN_TTL);
-        return { token, expires_in: Math.floor(TOKEN_TTL / 1000), user: { username: row.username, display_name: row.display_name || row.username }, capabilities: spaces.capsOf(row.capabilities) };
+        return { token, expires_in: Math.floor(TOKEN_TTL / 1000), user: { username: row.username, display_name: row.display_name || row.username, subject: userSubject(row.subject) }, capabilities: spaces.capsOf(row.capabilities) };
     }
     /** A Bearer token → the person it stands for in this space, or null. */
     async function verify(space, bearer) {
