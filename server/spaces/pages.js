@@ -303,7 +303,8 @@ function createSpacesPages(ctx) {
     router.get('/spaces/mine', view(async (req, res) => {
         if (!signedIn(req)) throw new ApiError(401, 'auth.required', 'sign in first');
         html(res, 200, render.minePage({ spaces: await spaces.mine(req.viewer),
-            shareDefault: await ctx.sharing.defaultAudience(req.viewer.subject), csrf: csrfOf(req) }));
+            shareDefault: await ctx.sharing.defaultAudience(req.viewer.subject), csrf: csrfOf(req),
+            room: await spaces.roomOf(req.viewer), aiOn: ai.enabled() || agentOn() }));
     }));
 
     router.post('/spaces/mine/share-default', ...action(async (req, res) => {

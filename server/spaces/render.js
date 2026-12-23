@@ -151,9 +151,33 @@ document.querySelectorAll('.sp-chip').forEach(function (b) { b.addEventListener(
     return page({ title: 'New space', path: '/spaces/new', robots: 'noindex,nofollow', body });
 }
 
-function minePage({ spaces, shareDefault = 'public', csrf = '' }) {
+/**
+ * Your limits on Your spaces (plan 07 ID-03): the spaces you own of the number you may own, today's AI builds and your
+ * own standing's name. Only ever the viewer's own room (spaces.roomOf); nothing here names anyone else's.
+ */
+function roomCard(room, { aiOn = true } = {}) {
+    if (!room) return '';
+    const { spaces, aiBuilds } = room;
+    const left = Math.max(0, aiBuilds.max - aiBuilds.used);
+    const row = (label, value, meter) => `<div><dt>${esc(label)}</dt><dd><span>${value}</span>${meter}</dd></div>`;
+    const rows = [
+        row('Spaces', `<strong>${spaces.used}</strong> of ${spaces.max}`,
+            kit.meter({ value: spaces.used, max: spaces.max, tone: 'auto', label: 'Spaces you own', text: `${spaces.used} of ${spaces.max}` })),
+        aiOn ? row('AI builds left today', `<strong>${left}</strong> of ${aiBuilds.max}`,
+            kit.meter({ value: aiBuilds.used, max: aiBuilds.max, tone: 'auto', label: 'AI builds used today', text: `${aiBuilds.used} of ${aiBuilds.max} used` }))
+            : row('AI builds', 'Not available here right now', ''),
+    ].join('');
+    return `<section class="sp-room" aria-labelledby="sp-room-title">
+    <h2 id="sp-room-title" class="ovk-titled sp-room-title">${sectionIcon('gauge')}Your limits</h2>
+    <dl class="sp-room-list">${rows}</dl>
+    <p class="sp-muted">${room.standing ? `Your standing: <b>${esc(room.standing)}</b>. ` : ''}The number of spaces you may have grows with your standing on OpenVibe. AI builds are the same for everyone and start again each day at midnight UTC.</p>
+  </section>`;
+}
+
+function minePage({ spaces, shareDefault = 'public', csrf = '', room = null, aiOn = true }) {
     const body = `<div class="sp-wrap">
   <div class="sp-head">${kit.pageHead({ title: `Your spaces`, icon: 'home', back: { href: '/', label: 'Home' } })}<a class="sp-btn" href="/spaces/new"><i class="ovg-fill" data-ov-icon="plus" aria-hidden="true"></i> New space</a></div>
+  ${roomCard(room, { aiOn })}
   <form method="post" action="/spaces/mine/share-default"><input type="hidden" name="csrf" value="${esc(csrf)}">
     <label>New published spaces <select name="audience"><option value="public"${shareDefault === 'public' ? ' selected' : ''}>Everyone</option><option value="link"${shareDefault === 'link' ? ' selected' : ''}>Anyone with the link</option></select></label>
     <label><input type="checkbox" name="apply" value="1"> Apply to all my published spaces</label>
@@ -161,7 +185,7 @@ function minePage({ spaces, shareDefault = 'public', csrf = '' }) {
   </form>
   ${spaces.length ? `<div class="sp-grid">${spaces.map((s) => card(s, { mine: true })).join('')}</div>` : '<p class="sp-empty">You have not made a space yet. <a href="/spaces/new">Make your first one</a>: describe it, or start from a template.</p>'}
 </div>`;
-    return page({ title: 'Your spaces', path: '/spaces/mine', robots: 'noindex,nofollow', body });
+    return page({ title: 'Your spaces', path: '/spaces/mine', robots: 'noindex,nofollow', styles: room ? ['kit-data.css'] : [], body });
 }
 
 /**

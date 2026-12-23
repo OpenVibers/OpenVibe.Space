@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const { ids } = require('openvibe-contracts');
 const { ApiError } = require('../http/errors');
 const guest = require('./guest');
+const standing = require('../standing');
 
 const SPACE_RE = /^spc_[0-9A-HJKMNP-TV-Z]{26}$/;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,39}$/;
@@ -312,7 +313,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     /** A new space owned by the viewer: from given files (a template, a fork, an AI build) and settings. */
     async function create(viewer, input = {}) {
         const person = personOf(viewer);
-        const maxOwned = require('../standing').scaledFor(person.subject, limits.maxPerOwner);
+        const maxOwned = maxOwnedOf(person.subject);
         if ((await q.ownedCount.get(person.subject)).n >= maxOwned) throw new ApiError(429, 'quota.spaces', `you have ${maxOwned} spaces already; delete one to make another`);
         const name = text(input.name, 40) || 'Untitled space';
         const fileList = checkFiles(input.files);
@@ -384,7 +385,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     async function claimGuest(space, key, person) {
         if (!isGuest(space)) throw new ApiError(409, 'space.already_claimed', 'this space already belongs to someone');
         if (!guest.keyMatches(space.guest_hash, key)) throw new ApiError(403, 'space.forbidden', 'that is not this draft\'s secret');
-        const maxOwned = require('../standing').scaledFor(person.subject, limits.maxPerOwner);
+        const maxOwned = maxOwnedOf(person.subject);
         if ((await q.ownedCount.get(person.subject)).n >= maxOwned) throw new ApiError(429, 'quota.spaces', `you have ${maxOwned} spaces already; delete one to make another`);
         const now = store.now();
         const slug = await uniqueSlug(space.name);
@@ -479,6 +480,24 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
         return true;
     }
     async function used(scope) { const cur = await q.counterGet.get(scope, today()); return cur ? cur.n : 0; }
+
+    /** How many spaces a person may own: the base scaled by their own standing. */
+    const maxOwnedOf = (subject) => standing.scaledFor(subject, limits.maxPerOwner);
+
+    /**
+     * The viewer's own room (plan 07 ID-03), for their Your spaces page: the spaces they own and may own, today's AI
+     * builds and their own standing's name. It takes no other subject, so it can never read someone else's values.
+     * The AI builds a day do not follow the standing; OpenVibe AI's own allowance (Billing) is not read here.
+     */
+    async function roomOf(viewer) {
+        const subject = personOf(viewer).subject;
+        const own = standing.describeSubject(subject);
+        return {
+            spaces: { used: Number((await q.ownedCount.get(subject)).n) || 0, max: maxOwnedOf(subject) },
+            aiBuilds: { used: Number(await used(`build:${subject}`)) || 0, max: limits.aiBuildsPerDay },
+            standing: own ? own.name : null,
+        };
+    }
 
     // ── The person's one agent (plan 2026-10-22 §Z stage Z1) ────────────────────────────────────────────
     // A space may carry the task of the person's agent that builds it. The agent works through the builder API
@@ -688,7 +707,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, outb
     return {
         CAPABILITIES, isSpaceId, get, getBySlug, forSite, load, isOwner, files, create, saveFiles, updateSettings, fork, versions, restoreVersion, versionFiles,
         proposeFiles, proposals, applyProposal, discardProposal,
-        startBuild, finishBuild, failBuild, spend, used, canPublish, publish, unpublish, publishedFiles, remove, gallery, galleryFeed, peopleFeed, mine, hostnameOf, urlOf,
+        startBuild, finishBuild, failBuild, spend, used, roomOf, canPublish, publish, unpublish, publishedFiles, remove, gallery, galleryFeed, peopleFeed, mine, hostnameOf, urlOf,
         personOf, capsOf, checkFiles, DAY, spacesProject,
         // The person's one agent (plan 2026-10-22 §Z stage Z1)
         ownedOf, mineOf, viewerOf, setAgentTask, setAgentState, setAgentStep, agentRunning,
