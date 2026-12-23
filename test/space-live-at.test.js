@@ -90,6 +90,19 @@ const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((
         assert.deepStrictEqual(snap.publish, { id: ask.json().approval_id, state: 'failed' });
     });
 
+    // Approved, then unpublished from the editor: the request still reads approved, but the space has no address now.
+    let unpublishedSnap = null;
+    await check('an approved publish that was unpublished since has no address', async () => {
+        const ask = await agent('POST', `/api/v1/builder/spaces/${spaceId}/publish`, {});
+        assert.strictEqual(ask.status, 200, ask.text);
+        assert.strictEqual((await decide(ask.json().approval_id)).json().state, 'approved');
+        const off = await edit('POST', `/spaces/${slug}/unpublish`);
+        assert.strictEqual(off.status, 200, off.text);
+        assert.strictEqual(off.json().space.published, false);
+        unpublishedSnap = (await edit('GET', `/spaces/${slug}/agent`)).json();
+        assert.deepStrictEqual(unpublishedSnap.publish, { id: ask.json().approval_id, state: 'approved', live: false, url: null });
+    });
+
     await t.close();
 
     // ── The editor, run against a small fake page ──
@@ -103,7 +116,7 @@ const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((
             fire(type, ev) { for (const fn of this.l[type] || []) fn(Object.assign({ preventDefault() {}, target: this }, ev)); }
             replaceChildren(...k) { this.kids = k; }
             append(...k) { this.kids = (this.kids || [this._text]).concat(k); }
-            setAttribute() {} getAttribute() { return null; } remove() {} insertBefore() {} focus() {}
+            setAttribute() {} getAttribute() { return null; } remove() {} insertBefore() {} focus() {} close() {} showModal() {}
             closest() { return null; } querySelector() { return null; } querySelectorAll() { return []; }
         }
         const els = {};
@@ -156,6 +169,22 @@ const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((
             if (live) assert.deepStrictEqual(p.shown(), { text: `Live at ${slug}.openvibe.website`, link: address });
             else assert.doesNotMatch(p.shown().text, /Live at/);
         }
+    });
+
+    await check('after an unpublish, the agent\u2019s old approved publish does not make the editor say it is published', async () => {
+        const p = editorPage();
+        const snap = (publish) => ({ status: 'running', task: TASK, files: [{ path: 'index.html', content: '<p>now</p>' }], publish });
+        p.sources[0].emit('agent', snap({ id: unpublishedSnap.publish.id, state: 'approved', live: true, url: address }));
+        assert.strictEqual(p.$('ed-publish').lastChild.textContent, ' Update');
+        // The person unpublishes in the settings; the next snapshot is the server's own after that unpublish.
+        p.$('ed-unpublish').fire('click');
+        await flush();
+        p.fetches.find((f) => f.method === 'POST' && /\/unpublish$/.test(f.url)).answer({ space: { published: false } });
+        await flush();
+        assert.strictEqual(p.shown().text, 'Unpublished');
+        p.sources[0].emit('agent', { ...snap(unpublishedSnap.publish), files: [{ path: 'index.html', content: '<p>later</p>' }] });
+        assert.strictEqual(p.$('ed-publish').lastChild.textContent, ' Publish', 'the button still offers Publish');
+        assert.strictEqual(p.shown().text, 'Unpublished', 'and nothing says it is published');
     });
 
     done();

@@ -308,7 +308,8 @@
   /**
    * Where a publish stands, beside the preview: "Live at" only when Space found the space's own address serving its
    * active deploy (live), not because publishing is allowed; an approved publish that failed says so. Shown once per
-   * change, so it does not overwrite what the page said since.
+   * change, so it does not overwrite what the page said since. An approved publish without an address is one the
+   * person unpublished since: it says nothing and does not mark the space published again.
    */
   var publishShown = '';
   function publishShow(p) {
@@ -317,7 +318,7 @@
     if (key === publishShown) return;
     publishShown = key;
     if (p.state === 'failed') status('Your space couldn\u2019t go live. See your Dock for why.', 'bad');
-    else if (p.state === 'approved') { space.published = true; publishLabel(); liveShow(p.live, p.url); }
+    else if (p.state === 'approved' && p.url) { space.published = true; publishLabel(); liveShow(p.live, p.url); }
   }
   function liveShow(live, url) {
     if (!live || !url) { status('Published, but its address isn\u2019t showing it yet. Try again soon.'); return; }
