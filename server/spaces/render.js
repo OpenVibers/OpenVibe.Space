@@ -261,7 +261,7 @@ function proposalsHtml(list) {
     return `<details class="sp-ed-fnlog sp-ed-props" id="ed-proposals" open><summary><i class="ovg-fill" data-ov-icon="robot" aria-hidden="true"></i> Waiting for your OK <span class="sp-muted">${list.length} · your agent's change${list.length === 1 ? '' : 's'}</span></summary><ol>${list.map(row).join('')}</ol></details>`;
 }
 
-function editorPage({ space, files, csrf, canPublish, url, aiOn, buildsLeft, templates, guest = null, schedules = null, memory = null, versions = null, proposals = null }) {
+function editorPage({ space, files, csrf, canPublish, url, aiOn, buildsLeft, templates, guest = null, schedules = null, memory = null, versions = null, proposals = null, live = null }) {
     const boot = {
         space: { id: space.id, slug: space.slug, name: space.name, description: space.description, instructions: space.instructions, capabilities: caps(space), visibility: space.visibility, embeddable: space.embeddable === true, agent_review: space.agent_review === true, published: Boolean(space.site_id), url, building: Boolean(space.building_run_id), building_prompt: space.building_prompt || '' },
         files, csrf, canPublish, aiOn, buildsLeft, templates: templates.map((t) => ({ id: t.id, name: t.name })),
@@ -272,6 +272,8 @@ function editorPage({ space, files, csrf, canPublish, url, aiOn, buildsLeft, tem
         // The task of the person's own agent that builds this space (plan 2026-10-22 §Z, stage Z1): the editor
         // opens the Dock at it and follows it until it ends.
         agent: space.agent_task_id ? { task: space.agent_task_id, state: space.agent_task_state || 'running' } : null,
+        // A published space: whether its own address served it when the page was made (server/spaces/live-at.js).
+        live: live && live.url ? { live: live.live === true, url: live.url } : null,
     };
     // The claim (openvibe.website, plan 5.9): a signed-in person who holds the secret keeps the draft.
     const claim = guest ? (guest.signedIn
