@@ -4,6 +4,10 @@
  * (client_credentials → service tokens with the requested scope as capabilities; authorization_code and
  * refresh_token → user tokens for issueCode()/refreshToken()).
  * userToken()/serviceToken()/appToken() mint what browsers, services and apps present to Host.
+ * GET /api/v1/profiles/:username answers as Network's public profile read does (profile@1): the picture by account id
+ * for a public profile, by name for one its owner hid (`u.hidden = true`), a 307 from a name the person had before a
+ * rename (`u.username = …` after addUser), 404 for anyone else. `profileAnswer(name, req, res)` may answer instead
+ * (a 5xx, something else, a dropped connection): return true when it did.
  */
 const http = require('http');
 const crypto = require('crypto');
@@ -30,7 +34,7 @@ async function startNetwork() {
     const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
     const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
     let issuer = null;
-    const srv = await listen((req, raw, json) => {
+    const srv = await listen((req, raw, json, res) => {
         if (req.url === '/api/.well-known/jwks') return json(200, { public_key: publicPem, algorithm: 'RS256' });
         if (req.url === '/oauth/token' && req.method === 'POST') {
             let body = {};
@@ -52,9 +56,23 @@ async function startNetwork() {
             }
             return json(400, { error: 'unsupported_grant_type' });
         }
+        const profile = /^\/api\/v1\/profiles\/([^/?#]+)$/.exec(req.url || '');
+        if (profile && req.method === 'GET') {
+            const name = decodeURIComponent(profile[1]).toLowerCase();
+            if (api.profileAnswer && api.profileAnswer(name, req, res, json)) return undefined;
+            const u = people.findLast((p) => p.username.toLowerCase() === name);
+            if (u) {
+                const avatar = u.hidden ? `https://openvibe.network/avatar/${encodeURIComponent(name)}?s=160` : `https://openvibe.network/avatar/u/${u.subject}?s=160`;
+                return json(200, { profile: { username: name, display_name: u.display_name, avatar_url: avatar, profile_url: `https://openvibe.network/@${name}`, private: Boolean(u.hidden) } });
+            }
+            const was = people.findLast((p) => p.firstName === name);
+            if (was) { res.setHeader('Location', `/api/v1/profiles/${encodeURIComponent(was.username.toLowerCase())}`); return json(307, { moved_to: was.username.toLowerCase() }); }
+            return json(404, { error: 'not_found' });
+        }
         return json(404, { error: 'not found' });
     });
     issuer = srv.url;
+    const people = [];
     function sign({ sub, actor_type = 'service', aud, cap, ...extra }) {
         return serviceAuth.signServiceToken({ iss: issuer, sub, actor_type, aud, cap, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 300, jti: crypto.randomUUID(), ...extra }, privatePem);
     }
@@ -62,7 +80,10 @@ async function startNetwork() {
     const issueCode = (u) => { const c = crypto.randomBytes(12).toString('hex'); grants.set(`code:${c}`, u); return c; };
     const refreshToken = (u) => { const r = crypto.randomBytes(12).toString('hex'); grants.set(`rt:${r}`, u); return r; };
     function addUser(username, extra = {}) {
-        return { subject: ids.newId('user'), username, display_name: extra.display_name || username, role: extra.role || 'user', ...(extra.stn != null ? { stn: extra.stn } : {}) };
+        const u = { subject: ids.newId('user'), username, display_name: extra.display_name || username, role: extra.role || 'user', ...(extra.stn != null ? { stn: extra.stn } : {}), ...(extra.hidden ? { hidden: true } : {}) };
+        Object.defineProperty(u, 'firstName', { value: String(username).toLowerCase() });
+        people.push(u);
+        return u;
     }
     function userToken(u) {
         return jwt.sign({ sub: String(Math.floor(Math.random() * 1e6)), subject_id: u.subject, username: u.username, display_name: u.display_name, role: u.role || 'user', ...(u.stn != null ? { stn: u.stn } : {}) }, privatePem, { algorithm: 'RS256', issuer, audience: ['openvibe.network', 'openvibe.space'], expiresIn: '1h' });
@@ -78,7 +99,8 @@ async function startNetwork() {
     function appToken(appId, cap, extra = {}) {
         return sign({ sub: `app:${appId}`, actor_type: 'app', aud: ['openvibe.space'], cap, project_id: 'prj_01J8ZQ4Y7N3M2K1H0G9F8E7D6C', env: 'production', ...extra });
     }
-    return { ...srv, publicPem, addUser, userToken, issueCode, refreshToken, fedcmAssertion, serviceToken, appToken, sign };
+    const api = { ...srv, publicPem, addUser, userToken, issueCode, refreshToken, fedcmAssertion, serviceToken, appToken, sign, profileAnswer: null };
+    return api;
 }
 
 module.exports = { startNetwork, listen };
