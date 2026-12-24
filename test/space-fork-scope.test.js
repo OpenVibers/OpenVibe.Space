@@ -216,6 +216,60 @@ const { boot, check, done } = require('./helpers/app');
         assert.strictEqual((await fork(appPath, bob)).status, 403);
     });
 
+    // Withdrawn while the fork reads the live files (a slow object store): checked again right before the copy is made.
+    const racy = await spaces.create(viewer(alice), { name: 'Racy', files: [{ path: 'index.html', content: '<h1>R1</h1>' }] });
+    const racyPath = `/spaces/${racy.slug}`;
+    const racyFirst = await spaces.publish(viewer(alice), await spaces.get(racy.id));
+    await spaces.saveFiles(viewer(alice), await spaces.get(racy.id), [{ path: 'index.html', content: '<h1>R2-LEAKED</h1>' }]);
+    await spaces.publish(viewer(alice), await spaces.get(racy.id));
+    /** Runs `during` once, while the fork reads the first file of the live revision. */
+    const whileReading = async (during, u) => {
+        const ensure = hosting.blobs.ensure;
+        let ran = false;
+        hosting.blobs.ensure = async (...args) => {
+            if (!ran) { ran = true; await during(); }
+            return await ensure.apply(hosting.blobs, args);
+        };
+        try { return await fork(racyPath, u); } finally { hosting.blobs.ensure = ensure; }
+    };
+
+    await check('taken down while the fork reads the live files: no copy is made', async () => {
+        const before = await owned(bob);
+        const forks = (await spaces.get(racy.id)).forks;
+        try {
+            const r = await whileReading(() => hosting.takedowns.takeDown(staff, 'site', racyFirst.site.id, 'phishing'), bob);
+            assert.strictEqual(r.status, 403, 'a fork of a space staff took down mid-copy');
+            assert.strictEqual(await owned(bob), before, 'no copy was made');
+            assert.strictEqual((await spaces.get(racy.id)).forks, forks, 'no fork counted');
+        } finally { await hosting.takedowns.lift(staff, 'site', racyFirst.site.id, 'ok'); }
+    });
+
+    await check('rolled back while the fork reads the live files: the withdrawn revision is not copied; a retry copies the restored one', async () => {
+        const before = await owned(bob);
+        const r = await whileReading(() => hosting.deploys.rollback(viewer(alice), racyFirst.site.id, { deployId: racyFirst.deploy.deploy.id }), bob);
+        assert.strictEqual(r.status, 409, `${r.status}: the revision the maker withdrew mid-copy was copied`);
+        assert.strictEqual(await owned(bob), before, 'no copy was made');
+        const again = await fork(racyPath, bob);
+        assert.strictEqual(again.status, 303, again.text);
+        const copy = await spaces.getBySlug(/^\/spaces\/([^/]+)\/edit$/.exec(again.headers.get('location'))[1]);
+        assert.deepStrictEqual((await spaces.files(copy)).map((f) => f.content), ['<h1>R1</h1>']);
+    });
+
+    await check('deleted by its maker while the fork reads the live files: no copy is made', async () => {
+        const before = await owned(bob);
+        const r = await whileReading(async () => await spaces.remove(viewer(alice), await spaces.get(racy.id)), bob);
+        assert.strictEqual(r.status, 403, `${r.status}: a fork of a space deleted mid-copy`);
+        assert.strictEqual(await owned(bob), before, 'no copy was made');
+    });
+
+    await check('a signed-out caller is sent to sign in and makes no copy', async () => {
+        const forks = (await spaces.get(app.id)).forks;
+        const r = await h.get(`${appPath}/fork`, { method: 'POST', headers: { origin: 'https://openvibe.space', 'content-type': 'application/x-www-form-urlencoded' }, body: 'csrf=x' });
+        assert.strictEqual(r.status, 303);
+        assert.ok(r.headers.get('location').startsWith('/auth/login?'), r.headers.get('location'));
+        assert.strictEqual((await spaces.get(app.id)).forks, forks, 'no fork counted');
+    });
+
     await check('a space deleted by its maker is gone everywhere: page, API and a fork', async () => {
         await spaces.remove(viewer(alice), await spaces.get(app.id));
         assert.strictEqual(await appApi(), 404);

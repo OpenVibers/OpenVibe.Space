@@ -510,9 +510,21 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, blob
         if (isOwner(viewer, space)) {
             source = { files: await files(space), instructions: space.instructions, template: space.template };
         } else {
+            const unpublished = () => new ApiError(403, 'space.fork_unpublished', 'this space is not published: you can fork it once its maker publishes it');
             const pub = await publication(space);
-            if (!pub.live) throw new ApiError(403, 'space.fork_unpublished', 'this space is not published: you can fork it once its maker publishes it');
-            source = { files: await liveFiles(pub.deploy), instructions: '', template: null };
+            if (!pub.live) throw unpublished();
+            // Reading the files can be slow (the object store): taken down, unpublished, deleted or rolled back
+            // meanwhile, what was read is no longer what the site serves, so nothing of it is copied. A removed
+            // site's files are deleted, so a read that failed is asked the same question before it counts as a fault.
+            const stillServed = async () => {
+                const again = await publication(await get(space.id));
+                if (!again.live) throw unpublished();
+                if (again.deploy.id !== pub.deploy.id) throw new ApiError(409, 'space.fork_changed', 'this space changed while it was being copied; try again');
+            };
+            let read;
+            try { read = await liveFiles(pub.deploy); } catch (err) { await stillServed(); throw err; }
+            await stillServed();
+            source = { files: read, instructions: '', template: null };
         }
         const copy = await create(viewer, {
             name: `${space.name}`.slice(0, 33) + ' (fork)', description: space.description, instructions: source.instructions,
