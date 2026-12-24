@@ -97,12 +97,22 @@ function createSpaceAgent({ config, fetchImpl = globalThis.fetch, log = console 
         return { id, state: out.data.state || 'queued' };
     }
 
-    /** The task as it is now: { id, state, title, result } or null when Actor does not know it. */
+    /**
+     * The task as it is now: { id, state, title, result }, or null when Actor says there is no such task (404/410:
+     * a confirmed ending). Actor not answering, or answering with any other error, is not an ending: that throws
+     * an error with code actor.unavailable, and the caller asks again later.
+     */
     async function task({ person, id }) {
         if (!enabled) return null;
         if (!TASK_ID.test(String(id || ''))) return null;
         const out = await call('GET', `/api/v1/tasks/${encodeURIComponent(id)}`, person);
-        if (out.status >= 400) return null;
+        if (out.status === 404 || out.status === 410) return null;
+        if (out.status >= 400) {
+            const err = new Error(`OpenVibe.Actor could not say how the task is doing (${out.status})`);
+            err.code = 'actor.unavailable';
+            err.status = out.status;
+            throw err;
+        }
         const d = out.data || {};
         return {
             id: d.id || id,
