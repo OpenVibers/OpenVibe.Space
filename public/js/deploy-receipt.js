@@ -48,6 +48,20 @@
             if (r && r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) return null;
             throw failed('Space did not answer (' + (r ? r.status : 0) + ')', 'transfer.network');
         }
+        /**
+         * read(id), tried again while Space does not answer (a restart, a dropped connection): a read that failed is never
+         * taken for "no upload". Handed on unread, Shared's adapter would read it later (its read retries a 5xx), find it
+         * done, drop it and begin, and for Space that begin deploys the same files a second time.
+         */
+        async function readSure(id, job) {
+            for (var miss = 0; ; miss++) {
+                try { return await read(id); } catch (e) {
+                    if (miss >= 4) throw e;
+                    if (job && job.signal && job.signal.aborted) throw failed('Cancelled', 'transfer.cancelled');
+                }
+                await sleep(Math.min(5000, 1000 + miss * 500));
+            }
+        }
         function sameMode(upload) {
             if (!o.mode) return true;
             return Boolean(upload.preview) === (o.mode === 'preview') && Boolean(upload.activate) === (o.mode === 'activate');
@@ -67,8 +81,7 @@
             run: async function (files, job, env) {
                 var id = env && env.resumeId;
                 if (!id) return adapter.run(files, job, env);
-                var upload = null;
-                try { upload = await read(id); } catch (e) { upload = null; }   // the adapter reads it again and decides
+                var upload = await readSure(id, job);   // Space not answering fails the Retry; the upload stays remembered
                 if (!upload || upload.state === 'cancelled') return adapter.run(files, job, env);
                 // Another mode, or other bytes under the same names and sizes: that upload (or its deploy) is not this one.
                 if (!sameMode(upload) || !(await sameFiles(upload, files || [], job))) {

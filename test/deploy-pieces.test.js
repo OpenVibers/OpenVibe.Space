@@ -522,6 +522,32 @@ function multipart(files) {
         } finally { h.release(); }
     });
 
+    await check('the dashboard\'s Retry while Space does not answer (a restart) reads again; it never hands the upload on unread', async () => {
+        const text = '<!doctype html><h1>Retried through a restart</h1>';
+        const id = await sent(text);
+        const fin = await t.api('POST', `/api/v1/uploads/${id}/finish`, { as: alice, json: {} });
+        assert.strictEqual(fin.status, 201, fin.text);
+        const landed = fin.json().deploy.id;
+        // nginx answers 502 while Space restarts, then Space answers again. Shared's adapter would hash the files, read
+        // the upload (its own read retries a 5xx), find it done, drop it and begin: every file is stored, so it deploys again.
+        let down = 2;
+        const sleeps = [];
+        const flaky = async (url, o) => (down-- > 0 ? { ok: false, status: 502, json: async () => ({}) } : dashFetch(url, o));
+        const calls = [];
+        const pieces = { run: async (files, job, env) => { calls.push(env.resumeId || null); return { began: true }; } };
+        const adapter = reuseDone(pieces, { base: '/uploads', headers: {}, redirect: (d) => `/deploys/${d}`, fetch: flaky, mode: 'activate', sleep: async (ms) => { sleeps.push(ms); } });
+        const before = await deploysOf();
+        const r = await adapter.run(asFiles(text), {}, { resumeId: id });
+        assert.deepStrictEqual(r, { upload_id: id, deploy_id: landed, redirect: `/deploys/${landed}` });
+        assert.deepStrictEqual(calls, [], 'the adapter is not handed an upload nobody could read');
+        assert.strictEqual(sleeps.length, 2, 'it waits between reads');
+        assert.strictEqual(await deploysOf(), before);
+        // Space never answers: Retry fails and keeps the upload remembered; it does not begin the files again.
+        const gone = reuseDone(pieces, { base: '/uploads', headers: {}, fetch: async () => ({ ok: false, status: 503, json: async () => ({}) }), mode: 'activate', sleep: async () => {} });
+        await assert.rejects(gone.run(asFiles(text), {}, { resumeId: id }), (e) => e.code === 'transfer.network');
+        assert.deepStrictEqual(calls, [], 'nothing is begun');
+    });
+
     await check('the dashboard\'s Retry never answers another mode\'s receipt, nor one of other bytes under the same names and sizes', async () => {
         const text = '<!doctype html><h1>Preview first</h1>';
         const page = Buffer.from(text);
