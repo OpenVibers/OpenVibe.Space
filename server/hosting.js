@@ -93,7 +93,7 @@ function createHosting(app, { db, auth, config: suppliedConfig, now, resolver, f
     // Spaces that talk (plan §AD.15): a space's out.<topic> reaches the spaces that listen to it.
     ctx.spaceData.onOut((space, topic, value) => ctx.spaceSchedules.tell(space, topic, value));
     {
-        const { sdkSource } = require('./spaces/sdk');
+        const { sdkSource, avatars } = require('./spaces/sdk');
         const bySite = new Map();
         ctx.apps = {
             // The space a site serves (cached briefly: every request to a tenant asks).
@@ -106,7 +106,7 @@ function createHosting(app, { db, auth, config: suppliedConfig, now, resolver, f
                 return space;
             },
             forget(siteId) { bySite.delete(siteId); },
-            sdk: (space) => sdkSource({ mode: 'live', space, api: new URL(config.baseUrl).origin, avatar: `${config.networkUrl}/avatar/{username}` }),
+            sdk: (space) => sdkSource({ mode: 'live', space, api: new URL(config.baseUrl).origin, ...avatars(config.networkUrl) }),
             // functions/<name>.js of a published space, for one request to https://<slug>.<sitesDomain>/api/<name>.
             async runFunction(space, name, code, request, { bearer = null, caller = '' } = {}) {
                 const visitor = bearer ? await ctx.spaceData.verify(space, bearer) : null;

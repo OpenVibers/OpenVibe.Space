@@ -7,7 +7,7 @@
   "port": 4940,
   "domain": "openvibe.space",
   "contracts": "openvibe-contracts v0.495.0",
-  "sdk": "openvibe-sdk v0.243.0",
+  "sdk": "openvibe-sdk v0.244.0",
   "shared": "openvibe-shared v4.514.0",
   "capabilities": [
     "space.site.manage",
@@ -43,7 +43,7 @@
   "hostingDeployed": false,
   "packages": [
     "openvibe-contracts v0.495.0",
-    "openvibe-sdk v0.243.0",
+    "openvibe-sdk v0.244.0",
     "openvibe-shared v4.514.0"
   ],
   "updated": "2026-12-24"
