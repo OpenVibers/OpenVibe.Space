@@ -33,7 +33,7 @@ const { csrfToken, checkCsrf, scopeToken, checkScopeToken, sameOrigin } = requir
 const templates = require('./templates');
 const render = require('./render');
 const contentCheck = require('./content-check');
-const { sdkSource } = require('./sdk');
+const { sdkSource, avatars } = require('./sdk');
 const { TASK_ID } = require('./agent');
 
 const BUILD_STALE = 10 * 60 * 1000;
@@ -192,7 +192,7 @@ function createSpacesPages(ctx) {
     const guestBuildsLeft = async (req) => Math.max(0, guestLimits.aiBuildsPerIpPerDay - await spaces.used(`guest-ai:ip:${ipOf(req)}`));
 
     router.get('/_openvibe/sdk.js', (req, res) => {
-        res.set('Cache-Control', 'no-cache').type('application/javascript').send(sdkSource({ mode: 'preview', avatar: `${config.networkUrl}/avatar/{username}` }));
+        res.set('Cache-Control', 'no-cache').type('application/javascript').send(sdkSource({ mode: 'preview', ...avatars(config.networkUrl) }));
     });
 
     router.get('/spaces', view(async (req, res) => {

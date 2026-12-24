@@ -24,6 +24,9 @@ const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 const CHANNEL_RE = /^[A-Za-z0-9_]{1,40}$/;
+// A person's account id (usr_<ULID>): it survives a rename, so avatars go by it. Anything else (none, a space's own
+// "space:<id>", a malformed value) is no subject.
+const userSubject = (s) => (/^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(s || '') ? s : null);
 const httpsUrl = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null);
 const isoOf = (v) => { const t = Date.parse(/Z|[+-]\d\d:?\d\d$/.test(String(v)) ? v : `${String(v).replace(' ', 'T')}Z`); return Number.isFinite(t) ? new Date(t).toISOString() : null; };
 
@@ -91,7 +94,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
     const iso = (ms) => new Date(Number(ms)).toISOString();
     const itemOut = (r, person) => ({
         id: String(r.id), value: parse(r.value), author: { username: r.author_username, display_name: r.author_name || r.author_username,
-            subject: /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(r.author_subject || '') ? r.author_subject : null },
+            subject: userSubject(r.author_subject) },
         created_at: iso(r.created_at), updated_at: iso(r.updated_at || r.created_at), mine: Boolean(person && r.author_subject === person.subject),
     });
     const need = (ctx, cap) => {
@@ -248,7 +251,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
         const { space, person } = ctx;
         const a = args && typeof args === 'object' ? args : {};
         switch (op) {
-            case 'me': return person ? { username: person.username, display_name: person.name, capabilities: ctx.owner ? spaces.capsOf(space.capabilities) : ctx.capabilities } : null;
+            case 'me': return person ? { username: person.username, display_name: person.name, subject: await publicSubjectOf(person), capabilities: ctx.owner ? spaces.capsOf(space.capabilities) : ctx.capabilities } : null;
             case 'items.list': return await listItems(space, a.collection, { limit: a.limit, before: a.before }, person);
             case 'items.add': need(ctx, 'data'); return await addItem(space, person, a.collection, a.value);
             case 'items.set': need(ctx, 'data'); return await setItem(space, person, a.collection, a.value);
@@ -260,6 +263,38 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
             case 'network.channel': return await channelOf(space, a.username);
             default: throw new ApiError(400, 'space.unknown_op', `unknown operation "${String(op).slice(0, 40)}"`);
         }
+    }
+
+    // ── Who the space may picture by account id ──
+    // Network maps an account id to a picture (/avatar/u/<id>) and hands it out only for a public profile; one its owner
+    // hid keeps its picture by name, and its id is not shown (OpenVibe.Network server/profile/links.js publicSubject).
+    // The sign-in carries no such flag, so before Space tells a space (OV.me, the token reply) a visitor's id, it asks
+    // Network's public profile read whether that name is this id's public profile: anything but a clear yes (hidden, a
+    // name now someone else's, 404, an error, a slow or odd answer) is no id, and the SDK pictures them by name. A
+    // minute's cache per person, at most 1000; only answers are kept, a failure is asked again.
+    const PROFILE_TIMEOUT_MS = 2000;
+    const faces = new Map();
+    async function publicSubjectOf(person) {
+        const subject = userSubject(person && person.subject);
+        const name = person && typeof person.username === 'string' ? person.username.toLowerCase() : '';
+        if (!subject || !/^[a-z0-9_.-]{1,40}$/.test(name)) return null;
+        const key = `${subject} ${name}`;
+        const hit = faces.get(key);
+        if (hit && now() - hit.at < 60_000) return hit.value;
+        let value = null;
+        try {
+            const res = await fetchImpl(`${config.networkInternalUrl}/api/v1/profiles/${encodeURIComponent(name)}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(PROFILE_TIMEOUT_MS) });
+            if (res.status !== 404) {
+                if (!res.ok) return null;
+                const p = ((await res.json()) || {}).profile;
+                if (!p || typeof p !== 'object' || typeof p.private !== 'boolean' || typeof p.avatar_url !== 'string') return null;
+                const m = /^https:\/\/[^/]+\/avatar\/u\/(usr_[0-9A-HJKMNP-TV-Z]{26})(?:\?[^#]*)?$/.exec(p.avatar_url);
+                value = !p.private && m && m[1] === subject ? subject : null;
+            }
+        } catch { return null; }
+        if (faces.size >= 1000) faces.delete(faces.keys().next().value);
+        faces.set(key, { at: now(), value });
+        return value;
     }
 
     // ── Connecting a visitor ──
@@ -290,7 +325,7 @@ function createSpaceData({ store, config, spaces, ai, now: clock = null, fetchIm
         const t = now();
         await q.dropTokens.run(t);
         await q.addToken.run(sha(token), space.id, row.subject, row.username, row.display_name, row.capabilities, t, t + TOKEN_TTL);
-        return { token, expires_in: Math.floor(TOKEN_TTL / 1000), user: { username: row.username, display_name: row.display_name || row.username }, capabilities: spaces.capsOf(row.capabilities) };
+        return { token, expires_in: Math.floor(TOKEN_TTL / 1000), user: { username: row.username, display_name: row.display_name || row.username, subject: await publicSubjectOf(row) }, capabilities: spaces.capsOf(row.capabilities) };
     }
     /** A Bearer token → the person it stands for in this space, or null. */
     async function verify(space, bearer) {
