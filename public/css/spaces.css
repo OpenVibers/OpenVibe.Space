@@ -106,6 +106,10 @@ body[data-page="spaces"] .page:has(.sp-editor) { padding-bottom: 0; }
 .sp-ed-back { color: var(--text-secondary, #9fb0c8); padding: 6px; }
 .sp-ed-name { font-size: 1.1rem; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
 .sp-ed-status { color: var(--text-secondary, #9fb0c8); font-size: 0.85rem; }
+/* "Live at <address>" beside the name: a long address wraps instead of pushing the page sideways, and on touch its link
+   is a 44 px target. */
+.sp-ed-status { min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .sp-ed-status a { display: inline-flex; align-items: center; min-height: 44px; } }
 .sp-ed-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 .sp-ed-ai { padding: 10px 16px; border-bottom: 1px solid var(--border, #2c3d5c); background: color-mix(in srgb, var(--accent, #60a5fa) 6%, transparent); }
 .sp-ed-ai form { display: flex; gap: 8px; align-items: center; }
