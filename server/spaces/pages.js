@@ -152,6 +152,15 @@ function createSpacesPages(ctx) {
      * answer. Guests never get an agent (they have no account, and the agent works for the person).
      */
     const agentOn = () => Boolean(config.builder && config.builder.mode === 'agent' && ctx.spaceAgent && ctx.spaceAgent.enabled);
+    // "Live at" only when the space's own address serves its active deploy (server/spaces/live-at.js).
+    const liveAt = require('./live-at').createLiveAt({ tenant: ctx.tenant, deploys: ctx.deploys, takedowns: ctx.takedowns, spaces });
+    /** The publish request as the editor shows it: an approved one says whether the space is live at its address. */
+    async function publishOut(space, request) {
+        if (!request) return null;
+        const out = { id: request.id, state: request.state };
+        if (request.state === 'approved') Object.assign(out, await liveAt.check(space));
+        return out;
+    }
     const settingsOut = (s) => ({ id: s.id, slug: s.slug, name: s.name, description: s.description, instructions: s.instructions, capabilities: spaces.capsOf(s.capabilities), visibility: s.visibility, embeddable: s.embeddable === true, agent_review: s.agent_review === true, published: Boolean(s.site_id), url: spaces.urlOf(s), building: Boolean(s.building_run_id) });
 
     // ── Guest drafts (openvibe.website, plan 5.9) ────────────────────────────────────────────────────────────
@@ -353,7 +362,10 @@ function createSpacesPages(ctx) {
         const memory = await data.memory(space, 200).catch(() => null);
         const versions = await spaces.versions(space).catch(() => null);
         const proposals = await spaces.proposals(space).catch(() => null);
-        html(res, 200, render.editorPage({ space, schedules, memory, versions, proposals, files: await spaces.files(space), csrf: csrfOf(req), canPublish: spaces.canPublish(req.viewer), url: spaces.urlOf(space), aiOn: ai.enabled(), buildsLeft: await buildsLeft(req), templates: templates.list() }));
+        // Already published: the editor opens saying whether its own address serves it, from the same check as the
+        // Publish button (server/spaces/live-at.js). A check that fails says nothing either way, never "Live at".
+        const live = space.site_id ? await liveAt.check(space).catch((err) => { log.warn('[Spaces editor] live check:', (err && err.message) || err); return null; }) : null;
+        html(res, 200, render.editorPage({ space, schedules, memory, versions, proposals, live, files: await spaces.files(space), csrf: csrfOf(req), canPublish: spaces.canPublish(req.viewer), url: spaces.urlOf(space), aiOn: ai.enabled(), buildsLeft: await buildsLeft(req), templates: templates.list() }));
     }));
 
     router.post('/spaces/:slug/fork', ...action(async (req, res) => {
@@ -472,7 +484,7 @@ function createSpacesPages(ctx) {
             status,
             task: space.agent_task_id,
             files: await spaces.files(fresh),
-            publish: publish ? { id: publish.id, state: publish.state } : null,
+            publish: await publishOut(fresh, publish),
             message: t && t.result && typeof t.result.answer === 'string' ? t.result.answer.slice(0, 300) : '',
         };
     }));
@@ -493,7 +505,7 @@ function createSpacesPages(ctx) {
             status: KEPT.includes(s) ? s : (ctx.spaceAgent.stateOf(s) || 'running'),
             task: space.agent_task_id,
             files: await spaces.files(space),
-            publish: publish ? { id: publish.id, state: publish.state } : null,
+            publish: await publishOut(space, publish),
         };
     }
     // The editor follows the build as it happens (server/spaces/live.js): one event stream per open editor and task
@@ -568,7 +580,9 @@ function createSpacesPages(ctx) {
         // A guest draft is not published: it has no owner to publish under, and it is static.
         if (who.guest) throw new ApiError(403, 'space.guest_cannot_publish', 'a guest draft cannot be published; sign in and keep it first');
         const out = await spaces.publish(req.viewer, who.space, { traceparent: req.ov ? req.ov.traceparent : undefined });
-        return { space: settingsOut(out.space), url: out.url };
+        // The deploy is made; the editor says "Live at" only when its address serves it.
+        const { live } = await liveAt.check(out.space);
+        return { space: settingsOut(out.space), url: out.url, live };
     }));
     router.post('/spaces/:slug/unpublish', ...api(async (req, res, who) => {
         if (who.guest) throw new ApiError(403, 'space.guest_cannot_publish', 'a guest draft was never published');
