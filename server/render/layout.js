@@ -148,7 +148,7 @@ function renderPage(o) {
         navbar: nav, home: '/', navLinks: nav.links.map(({ label, href }) => ({ label, href })),
         footer: { service: 'space', variant: 'auto', path: o.canonicalPath, updates: '/updates' },   // full on the front page only (Shared 4.19)
         head: [`<script src="${ovServe.url('kit-web.js')}" defer></script>`,
-            o.uploadKit ? `<script src="${ovServe.url('ov-upload.js')}" defer></script>${transferTag()}<script src="${asset('js/hosting-upload.js')}" defer></script>` : '',
+            o.uploadKit ? `<script src="${ovServe.url('ov-upload.js')}" defer></script>${transferTag()}<script src="${asset('js/deploy-receipt.js')}" defer></script><script src="${asset('js/hosting-upload.js')}" defer></script>` : '',
             o.published ? `<meta property="article:published_time" content="${escapeHtml(o.published)}">` : '',
             o.modified ? `<meta property="article:modified_time" content="${escapeHtml(o.modified)}">` : '',
             // Space's own icon file is the one the tab shows (public/assets/logo.svg, built by

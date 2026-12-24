@@ -147,8 +147,12 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
         };
     }
 
-    /** A refused upload becomes a failed deploy (with its log) and space.deploy.failed. */
-    async function recordFailure(viewer, { site, project }, { source, code, problems = [], notes = [], traceparent }) {
+    /**
+     * A refused upload becomes a failed deploy (with its log) and space.deploy.failed. `failed(deployId, failure)` runs
+     * inside the same transaction (a deploy sent in pieces records its upload's failure there, under the same rule as its
+     * receipt: a throw rolls the failed deploy and its event back).
+     */
+    async function recordFailure(viewer, { site, project }, { source, status = null, code, problems = [], notes = [], traceparent, failed = null }) {
         const id = newId('deploy', store.now());
         const now = store.now();
         const lines = [
@@ -164,6 +168,7 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
                 subject: { type: 'deploy', id },
                 payload: { project_id: project.id, site_id: site.id, site: site.name, code, problems: problems.slice(0, 10).map((p) => p.code) },
             }, { traceparent });
+            if (failed) await failed(id, { status, code, message: problems[0] ? problems[0].message : code });
         });
         outbox.kick();
         return { deploy: await get(id), log: await q.logFor.all(id) };
@@ -175,9 +180,11 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
      */
     /**
      * A deploy sent in pieces (uploads.js) passes its validated manifest as `built` (entries null) and `dataOf(file)`,
-     * which reads a new file's bytes when it is stored.
+     * which reads a new file's bytes when it is stored, `receipt(deployId)`, which runs inside the deploy's transaction
+     * (a throw rolls the deploy and its activation back), and `failed(deployId, failure)`, the same for a refusal's
+     * failed deploy (recordFailure).
      */
-    async function create(viewer, ctx, entries, { source, activate = false, preview = false, notes = [], traceparent, git = null, built: prebuilt = null, dataOf = null, id: presetId = null } = {}) {
+    async function create(viewer, ctx, entries, { source, activate = false, preview = false, notes = [], traceparent, git = null, built: prebuilt = null, dataOf = null, id: presetId = null, receipt = null, failed = null } = {}) {
         const { site, project, limits } = ctx;
         // A preview is never activated: it is the site's live preview (its pointer), not its active
         // deploy, and it is stored with source 'preview' so the two can never be confused. A git
@@ -188,7 +195,7 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
         const storedSource = isPreview && !isGit ? 'preview' : source;
         if (isPreview) activate = false;
         const fail = async (status, code, problems, extraNotes = []) => {
-            const r = await recordFailure(viewer, ctx, { source: storedSource, code, problems, notes: [...notes, ...extraNotes], traceparent });
+            const r = await recordFailure(viewer, ctx, { source: storedSource, status, code, problems, notes: [...notes, ...extraNotes], traceparent, failed });
             throw new ApiError(status, code, problems[0] ? problems[0].message : code, { deploy_id: r.deploy.id, log: r.log.map((l) => `${l.level}: ${l.message}`) });
         };
 
@@ -281,6 +288,9 @@ function createDeploys({ store, config = null, access, projects, sites, blobs, o
                 lines.push({ level: 'info', message: 'ready; not active until you activate it' });
             }
             await writeLog(id, lines, now);
+            // A deploy sent in pieces writes its upload's receipt here, in the same transaction: the deploy (and its
+            // activation) and the receipt commit together or not at all, so a retry never publishes it a second time.
+            if (receipt) await receipt(id);
         });
         outbox.kick();
         if (activated && activated.changed) announceSite(site, project);
