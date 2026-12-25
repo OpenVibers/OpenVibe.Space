@@ -341,7 +341,10 @@ function createSpacesPages(ctx) {
         }
         const { space, owner } = loaded;
         const forkedFrom = space.forked_from ? await spaces.get(space.forked_from) : null;
-        html(res, 200, render.spacePage({ viewer: signedIn(req) ? req.viewer : null, space, owner, url: spaces.urlOf(space), csrf: csrfOf(req), forkedFrom: forkedFrom && forkedFrom.site_id ? forkedFrom : null }));
+        // Open, the live frame and Fork follow the one publication decision the API and the fork itself use.
+        const pub = await spaces.publication(space);
+        html(res, 200, render.spacePage({ viewer: signedIn(req) ? req.viewer : null, space, owner, url: spaces.urlOf(space), csrf: csrfOf(req), forkedFrom: forkedFrom && forkedFrom.site_id ? forkedFrom : null,
+            live: pub.live, takenDown: Boolean(pub.takedown), canFork: await spaces.canFork(req.viewer, space, pub) }));
     }));
 
     router.get('/spaces/:slug/edit', view(async (req, res) => {
