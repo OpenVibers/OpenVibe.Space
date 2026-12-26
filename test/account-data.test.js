@@ -104,6 +104,42 @@ const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g
         assert.deepStrictEqual([conf.body.erased.space_apps, conf.body.erased.space_projects], [1, 1]);
     });
 
+    await check('carol\'s forum votes, reactions, moderator role and profile copy are exported and erased; her sign-in cutoff and hosting audit trail stay', async () => {
+        const carol = t.user('carol'), other = t.user('dave');
+        const db = t.ctx.store.db;
+        const run = (sql, ...args) => db.prepare(sql).run(...args);
+        const forum = (await db.prepare("INSERT INTO spaces (slug, name) VALUES ('carols-forum', 'Forum') RETURNING id").get()).id;
+        const thread = (await db.prepare("INSERT INTO threads (space_id, slug, title, author_subject) VALUES (?, 'hello', 'Hello', ?) RETURNING id").get(forum, other.subject)).id;
+        const post = (await db.prepare("INSERT INTO posts (thread_id, author_subject, body_markdown) VALUES (?, ?, 'hi') RETURNING id").get(thread, other.subject)).id;
+        await run('INSERT INTO thread_votes (thread_id, subject_id, value) VALUES (?, ?, 1)', thread, carol.subject);
+        await run("INSERT INTO post_reactions (post_id, subject_id, reaction) VALUES (?, ?, 'heart')", post, carol.subject);
+        await run('INSERT INTO space_moderators (space_id, subject_id, added_by) VALUES (?, ?, ?)', forum, carol.subject, other.subject);
+        await run("INSERT INTO subject_projection (subject_id, username, display_name) VALUES (?, 'carol', 'Carol')", carol.subject);
+        await run("INSERT INTO token_revocations (subject_id, valid_after_ms, reason, updated_at) VALUES (?, 1, 'password_changed', 1)", carol.subject);
+        await run("INSERT INTO space_projects (id, owner_subject, name, created_at, updated_at) VALUES ('prj_carol_audit', ?, 'Dave', 1, 1)", other.subject);
+        await run("INSERT INTO space_quotas (project_id, sites, updated_by, updated_at) VALUES ('prj_carol_audit', 3, ?, 1)", carol.subject);
+
+        await apply(ev('evt_01JZ00000000000000000SE004', 'network.account.export_requested', { export_id: 'exp_01JZ00000000000000000SEX03', subject: carol.subject }));
+        const part = sent.find((c) => c.path === '/internal/account-exports/exp_01JZ00000000000000000SEX03/parts');
+        const files = Object.fromEntries(part.body.files.map((f) => [f.name, f.content]));
+        assert.deepStrictEqual(files['forum-thread-votes.json'].map((v) => [String(v.thread_id), String(v.value)]), [[String(thread), '1']]);
+        assert.deepStrictEqual(files['forum-post-reactions.json'].map((r) => [String(r.post_id), r.reaction]), [[String(post), 'heart']]);
+        assert.deepStrictEqual(files['forum-moderator-roles.json'].map((m) => String(m.space_id)), [String(forum)]);
+        assert.deepStrictEqual(files['forum-profile-copy.json'].map((p) => [p.username, p.display_name]), [['carol', 'Carol']]);
+        assert.ok(!JSON.stringify(part.body).includes(other.subject), 'nobody else\'s subject');
+
+        assert.strictEqual(await apply(ev('evt_01JZ00000000000000000SD004', 'network.account.deleted', { deletion_id: 'del_01JZ00000000000000000SDE03', subject: carol.subject })), 'erased');
+        for (const table of ['thread_votes', 'post_reactions', 'space_moderators', 'subject_projection']) {
+            assert.strictEqual(await count(`SELECT count(*) AS n FROM ${table} WHERE subject_id = ?`, [carol.subject]), 0, `${table} goes`);
+        }
+        assert.strictEqual(await count('SELECT count(*) AS n FROM token_revocations WHERE subject_id = ?', [carol.subject]), 1, 'the cutoff stays: erasing it would let an older token pass');
+        assert.strictEqual(await count('SELECT count(*) AS n FROM space_quotas WHERE updated_by = ?', [carol.subject]), 1, 'the audit trail stays');
+        assert.strictEqual(await count('SELECT count(*) AS n FROM posts WHERE id = ?', [post]), 1, 'dave\'s post stays');
+        const conf = sent.find((c) => c.path === '/internal/account-deletions/del_01JZ00000000000000000SDE03/confirmations');
+        assert.deepStrictEqual([conf.body.erased.thread_votes, conf.body.erased.post_reactions, conf.body.erased.space_moderators, conf.body.erased.subject_projection], [1, 1, 1, 1]);
+        assert.deepStrictEqual([conf.body.retained.token_revocations, conf.body.retained.space_quotas], [1, 1]);
+    });
+
     await check('a delivery without the Events signature is refused', async () => {
         const r = await t.api('POST', '/internal/events', { json: { event: ev('evt_01JZ00000000000000000SE003', 'network.account.deleted', { deletion_id: 'del_x', subject: alice.subject }), seq: 1 } });
         assert.strictEqual(r.status, 401);
