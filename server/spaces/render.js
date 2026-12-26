@@ -26,6 +26,7 @@ function page(o) {
     return renderPage({
         title: o.title, description: o.description, canonicalPath: o.path, robots: o.robots || 'index,follow',
         active: 'spaces', styles: [...new Set(['kit.css', ...(o.showcase ? [sc.STYLESHEET] : []), ...(o.styles || [])])], localStyles: ['css/spaces.css'], body: o.body, jsonLd: o.jsonLd,
+        mainAttributes: o.mainAttributes,
     });
 }
 
@@ -39,15 +40,28 @@ function ownerLabel(space, fallback = 'the author') {
         : handle ? '@' + handle : fallback;
 }
 
+/**
+ * Views (the owner, 12-25: "add the views feature to everything else"): OpenVibe.Media counts a space under one ref,
+ * space:space:<id>, the type and id this site's feed hands Network, so the gallery, its page and Network's feed count
+ * the same thing. Only a published public space: a draft, an unlisted or shared one, one withdrawn or taken down is
+ * not counted and shows no number. openvibe-shared's ov-views.js (loaded by the navbar) does the counting and the eye.
+ */
+const SUBJECT = /^usr_[0-9A-HJKMNP-TV-Z]{26}$/;
+const viewRef = (s) => `space:space:${s.id}`;
+const viewCreator = (s) => (SUBJECT.test(s.owner_subject || '') ? s.owner_subject : '');
+const countsViews = (s, live) => Boolean(live && s.id && s.status === 'active' && s.visibility === 'public');
+const viewAttrs = (s) => ` data-ov-view="${esc(viewRef(s))}"${viewCreator(s) ? ` data-ov-view-creator="${esc(viewCreator(s))}"` : ''}`;
+
 function card(s, { mine = false } = {}) {
     const live = Boolean(s.site_id);
-    return `<article class="sp-card">
+    const counted = !mine && countsViews(s, live);
+    return `<article class="sp-card"${counted ? viewAttrs(s) : ''}>
   <a class="sp-card-main" href="/spaces/${esc(s.slug)}">
     <span class="sp-card-badge ${live ? 'is-live' : ''}">${live ? (s.visibility === 'unlisted' ? 'Unlisted' : 'Published') : 'Draft'}</span>
     <h3>${esc(s.name)}</h3>
     <p>${esc(s.description || 'No description yet.')}</p>
   </a>
-  <footer><span>${mine ? `edited ${esc(ago(s.updated_at))}` : `by ${esc(ownerLabel(s, 'someone'))}`}</span>${s.forks ? `<span><i class="ovg-fill" data-ov-icon="branch" aria-hidden="true"></i> ${Number(s.forks)}</span>` : ''}</footer>
+  <footer><span>${mine ? `edited ${esc(ago(s.updated_at))}` : `by ${esc(ownerLabel(s, 'someone'))}`}${counted ? '<span class="sp-views" data-ov-view-count></span>' : ''}</span>${s.forks ? `<span><i class="ovg-fill" data-ov-icon="branch" aria-hidden="true"></i> ${Number(s.forks)}</span>` : ''}</footer>
 </article>`;
 }
 
@@ -208,7 +222,7 @@ function sharedGate({ id, signedInAs = null, signInUrl = '/auth/login' }) {
 
 function authorOf(space) {
     const label = esc(ownerLabel(space));
-    return /^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(space.owner_subject || '')
+    return SUBJECT.test(space.owner_subject || '')
         ? `<a href="https://openvibe.network/u/${esc(space.owner_subject)}">${label}</a>`
         : label;
 }
@@ -219,6 +233,7 @@ function authorOf(space) {
  */
 function spacePage({ viewer, space, owner, url, csrf, forkedFrom, canFork = false, live = false, takenDown = false }) {
     const withdrawn = !live && Boolean(space.site_id);
+    const counted = countsViews(space, live);
     const share = kit.share({ title: space.name, url: live && url ? url : null, text: space.description || '', kind: 'space', id: space.id });
     const actions = [
         live ? `<a class="sp-btn" href="${esc(url)}" rel="noopener"><i class="ovg-fill" data-ov-icon="open" aria-hidden="true"></i> Open</a>` : '', share,
@@ -231,7 +246,7 @@ function spacePage({ viewer, space, owner, url, csrf, forkedFrom, canFork = fals
   <p class="eyebrow">${live || withdrawn ? 'Space' : 'Draft space'}</p>
   <div class="sp-head">${kit.pageHead({ title: `${space.name}`, icon: 'home', back: { href: '/', label: 'Home' } })}<div class="sp-actions">${actions}</div></div>
   <p class="sp-lede">${esc(space.description || 'No description yet.')}</p>
-  <p class="sp-muted">by ${authorOf(space)}${forkedFrom ? ` · forked from <a href="/spaces/${esc(forkedFrom.slug)}">${esc(forkedFrom.name)}</a>` : ''}${space.forks ? ` · ${Number(space.forks)} fork${space.forks === 1 ? '' : 's'}` : ''}${live ? ` · <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>` : ''}</p>
+  <p class="sp-muted">by ${authorOf(space)}${counted ? `<span class="sp-views" data-ov-view-count="${esc(viewRef(space))}"></span>` : ''}${forkedFrom ? ` · forked from <a href="/spaces/${esc(forkedFrom.slug)}">${esc(forkedFrom.name)}</a>` : ''}${space.forks ? ` · ${Number(space.forks)} fork${space.forks === 1 ? '' : 's'}` : ''}${live ? ` · <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>` : ''}</p>
   ${live ? `<div class="sp-frame"><iframe src="${esc(url)}" title="${esc(space.name)}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation-by-user-activation"></iframe></div>`
         : takenDown ? `<p class="sp-flash">This space is unavailable: OpenVibe.Space staff took it down after a report.</p>`
         : withdrawn ? `<p class="sp-flash">This space is not online right now.</p>`
@@ -245,6 +260,8 @@ function spacePage({ viewer, space, owner, url, csrf, forkedFrom, canFork = fals
         // plus this suffix always fits the 60-char title budget with the suffix intact.
         title: `${space.name} on OpenVibe.Space`, description: space.description || (live ? `${space.name}: a web app on OpenVibe.Space by ${ownerLabel(space)}. Open it live in your browser.` : `${space.name}: a space on OpenVibe.Space by ${ownerLabel(space)}.`), path: `/spaces/${space.slug}`,
         styles: ['kit.css'], robots: live && space.visibility === 'public' ? 'index,follow' : 'noindex,nofollow', body,
+        // The page that shows it says so (openvibe-shared 4.532.0): opened once, also after a Boost move, stopped when left.
+        mainAttributes: counted ? { 'data-ov-view-open': viewRef(space), 'data-ov-view-creator': viewCreator(space) } : undefined,
         jsonLd: live ? { '@context': 'https://schema.org', '@type': 'WebApplication', name: space.name, url, description: space.description || undefined, applicationCategory: 'WebApplication', author: { '@type': 'Person', name: ownerLabel(space) } } : undefined,
     });
 }

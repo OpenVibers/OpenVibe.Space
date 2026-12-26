@@ -123,7 +123,8 @@ function footerInit(opts) {
  *   historyType, historyTitle, footerVariant ('full'|'compact'), bodyClass,
  *   styles (Shared stylesheets by name, linked before space.css so this site's rules win),
  *   localStyles (this site's page-only stylesheets, e.g. 'css/hosting.css', linked after space.css),
- *   published/modified (ISO, for article:*), noFrame (error pages during outages)
+ *   published/modified (ISO, for article:*), noFrame (error pages during outages),
+ *   mainAttributes ({ name: value } on <main>, e.g. data-ov-view-open for a public item's page; Boost carries them over)
  */
 function renderPage(o) {
     const description = fitDescription((o.description || DEFAULT_DESCRIPTION).replace(/\s+/g, ' ').trim().slice(0, 300));
@@ -171,7 +172,7 @@ function renderPage(o) {
         bodyClass: o.bodyClass,
         bodyAttributes: { 'data-page': o.active || 'page' },
         body: `<div id="navbar-mount"></div>
-<main id="main" class="page">
+<main id="main" class="page"${Object.entries(o.mainAttributes || {}).filter(([k, v]) => /^data-[a-z0-9-]+$/.test(k) && v != null && v !== '').map(([k, v]) => ` ${k}="${escapeHtml(String(v))}"`).join('')}>
 ${o.body || ''}
 </main>
 <script>
