@@ -34,7 +34,19 @@ const TABLES = [
     // A deploy sent in pieces that is still open (at most a day): the person's own unfinished upload goes with the account.
     { table: 'space_uploads', subject: 'created_by', file: null, erase: 'delete' },
     { table: 'space_site_sources', subject: 'created_by', file: null, erase: { keep: 'the site source belongs to its project; created_by and updated_by are the audit trail' } },
+    { table: 'space_site_sources', subject: 'updated_by', file: null, erase: { keep: 'the site source belongs to its project; created_by and updated_by are the audit trail' } },
+    { table: 'space_site_config', subject: 'updated_by', file: null, erase: { keep: 'the site configuration belongs to its project; updated_by is the audit trail of who last changed it' } },
+    { table: 'space_quotas', subject: 'updated_by', file: null, erase: { keep: 'the quota belongs to its project; updated_by is the audit trail of the staff member who set it' } },
     { table: 'space_takedowns', subject: 'created_by', file: null, erase: { keep: 'a moderation record stays attributed for accountability' } },
+    // The forum era (0001): the person's own votes, reactions and moderator roles, and the display copy of their Network
+    // profile, are exported and go with the account.
+    { table: 'thread_votes', subject: 'subject_id', file: 'forum-thread-votes.json', columns: ['thread_id', 'value', 'created_at', 'updated_at'], order: 'created_at' },
+    { table: 'post_reactions', subject: 'subject_id', file: 'forum-post-reactions.json', columns: ['post_id', 'reaction', 'created_at'], order: 'created_at' },
+    { table: 'space_moderators', subject: 'subject_id', file: 'forum-moderator-roles.json', columns: ['space_id', 'created_at'], order: 'created_at' },
+    { table: 'subject_projection', subject: 'subject_id', file: 'forum-profile-copy.json', columns: ['username', 'display_name', 'avatar_url', 'profile_color', 'refreshed_at'] },
+    // A sign-in cutoff Network published (sign out everywhere, a password change, a ban): erasing it would let a token
+    // issued before it pass again, so it stays, as every other service keeps its cutoffs.
+    { table: 'token_revocations', subject: 'subject_id', file: null, erase: { keep: 'a sign-in cutoff from Network: erasing it would make tokens issued before it valid again' } },
 ];
 
 
