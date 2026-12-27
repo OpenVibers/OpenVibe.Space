@@ -88,7 +88,7 @@
     who.replaceChildren();
     const name = document.createElement('a');
     name.href = 'https://openvibe.network/';
-    name.textContent = '@' + OV.user.username;
+    name.textContent = '@' + (OV.user.display_name || OV.user.username);
     who.append('Signed in as ', name, ' · made with OpenVibe.Space');
   }).catch(() => {});
 </script>
