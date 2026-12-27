@@ -25,22 +25,34 @@ const { start } = require('./helpers/heading-fixture');
                     const label = heading.querySelector(':scope > .sp-heading-label');
                     if (!glyph || !label) return { missing: true };
                     const g = glyph.getBoundingClientRect(), l = label.getBoundingClientRect();
+                    const shown = getComputedStyle(label);
                     return { label: label.textContent, width: g.width, height: g.height,
+                        visible: shown.display !== 'none' && shown.visibility !== 'hidden' && l.width > 0 && l.height > 0,
+                        text: label.innerText.trim(), fold: !!heading.closest('.sp-fold-block > summary'),
                         dy: g.y + g.height / 2 - r.y - r.height / 2,
                         gap: l.left - g.right, fits: l.right <= r.right + 1,
-                        lines: l.height / parseFloat(getComputedStyle(label).lineHeight),
+                        lines: (() => { const range = document.createRange(); range.selectNodeContents(label); return new Set([...range.getClientRects()].map(box => Math.round(box.top))).size; })(),
                         trim: getComputedStyle(label).textBoxTrim,
                         raw: [...heading.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) };
                 }).filter(Boolean)`);
                 assert(headings.length >= (route === '/' ? 1 : 2), route + ': actual page headings are visible');
                 for (const heading of headings) {
                     assert(!heading.missing && !heading.raw, 'each heading separates its words from the registry drawing');
+                    assert(heading.visible && heading.text === heading.label.trim() && heading.text, heading.label + ': heading words are drawn with a real box');
                     assert.equal(heading.width, 40); assert.equal(heading.height, 40);
                     assert(Math.abs(heading.dy) <= 1, heading.label + ': icon cell follows the middle of wrapped words');
                     assert(heading.gap >= 11 && heading.fits, heading.label + ': words neither overlap the icon nor overflow');
                     assert.equal(heading.trim, 'trim-both', 'leading stays outside the visible heading label');
                 }
-                if (width === 390 && route === '/spaces/new') assert(headings.some(item => item.lines > 1.5), 'long template name wraps on a phone');
+                if (route === '/') {
+                    const questions = headings.find(item => item.fold);
+                    assert(questions && questions.text === 'Questions', width + 'px: the Questions fold title shows its words');
+                    const meta = await page.evaluate(`(() => { const m = document.querySelector('#questions > summary > span'); const r = m.getBoundingClientRect();
+                        return { text: m.textContent, shown: getComputedStyle(m).display !== 'none' && r.width > 0 }; })()`);
+                    assert(/\d+ questions/.test(meta.text), 'the fold counts its questions');
+                    assert.equal(meta.shown, width === 390, width + 'px: the count shows only where the fold is a closed row');
+                }
+                if (width === 390 && route === '/spaces/new') assert(headings.some(item => item.lines > 1), 'long template name wraps on a phone');
             }
             await page.close(); await context.dispose();
         }
