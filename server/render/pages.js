@@ -157,8 +157,8 @@ curl -X POST "https://openvibe.space/api/v1/uploads/$UPLOAD/finish" -H "Authoriz
         ],
     }) + foldBlock({
         id: 'questions',
-        head: `<h2 id="space-faq-h" class="ovk-titled">${sectionIcon('help')}Questions</h2>`,
-        html: `<section class="sc-sec" id="questions" aria-labelledby="space-faq-h"><h2 class="ovk-titled">${sectionIcon('help')}Questions</h2>${HOME_FAQ.map((f) => `<details class="space-faq"><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</section>`,
+        head: `<h2 id="space-faq-h" class="ovk-titled">${sectionIcon('help')}<span class="sp-heading-label">Questions</span></h2>`,
+        html: `<section class="sc-sec" id="questions" aria-labelledby="space-faq-h"><h2 class="ovk-titled">${sectionIcon('help')}<span class="sp-heading-label">Questions</span></h2>${HOME_FAQ.map((f) => `<details class="space-faq"><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</section>`,
     });   // The owner, 11-14: no "Looking for the forum?" here; people come to Space to host a site (old forum URLs still redirect).
     const site = String(config.publicUrl || config.baseUrl || 'https://openvibe.space').replace(/\/+$/, '');
     return renderPage({

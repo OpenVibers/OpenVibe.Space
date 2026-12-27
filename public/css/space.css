@@ -6,6 +6,18 @@ body {
   font-family: var(--ov-font, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif);
 }
 
+/* Give heading words their own flex item and centre their visible capitals beside the registry drawing. */
+.ovk-titled > .sp-heading-label {
+  min-width: 0;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  translate: 0 calc((1ex - 1cap) / 2);
+}
+
+.ovk-titled.sp-subtitle > .sp-heading-label {
+  translate: 0 calc((1ex - 1cap) / 4);
+}
+
 /* The showcase sections carry their own width and gutters; the page only spaces them from the footer. */
 .page {
   padding: 0;

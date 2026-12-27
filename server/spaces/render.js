@@ -90,7 +90,7 @@ function galleryPage({ viewer, spaces, templates, q, sort, csrf }) {
         : kit.empty({ icon: 'grid', text: q ? `No published space matches “${q}”.` : 'Published spaces appear here. Start one from a template below and run it in the editor right away.', action: q ? { href: '/spaces', label: 'Clear search', icon: 'search' } : { href: makeHref, label: makeLabel, icon: 'plus' } });
     const body = `<section class="sp-section sp-gallery-first" aria-labelledby="sp-gallery">
   <div class="sp-head">
-    <h1 id="sp-gallery" class="ovk-titled">${sectionIcon('members')}Spaces people made</h1>
+    <h1 id="sp-gallery" class="ovk-titled">${sectionIcon('members')}<span class="sp-heading-label">Spaces people made</span></h1>
     <form class="sp-search" method="get" action="/spaces" role="search">
       <input name="q" value="${esc(q || '')}" placeholder="Search spaces" aria-label="Search spaces" maxlength="80" data-ov-trending="off">
       <select name="sort" aria-label="Sort"><option value="new"${sort !== 'popular' ? ' selected' : ''}>Newest</option><option value="popular"${sort === 'popular' ? ' selected' : ''}>Most forked</option></select>
@@ -101,11 +101,11 @@ function galleryPage({ viewer, spaces, templates, q, sort, csrf }) {
   ${list}
 </section>
 <section class="sp-section" aria-labelledby="sp-starters">
-  <div class="sp-head"><h2 id="sp-starters" class="ovk-titled">${sectionIcon('grid')}Start from a template</h2><p>Each one is a working app you can change line by line.</p></div>
+  <div class="sp-head"><h2 id="sp-starters" class="ovk-titled">${sectionIcon('grid')}<span class="sp-heading-label">Start from a template</span></h2><p>Each one is a working app you can change line by line.</p></div>
   ${templateCards(templates, { viewer, csrf })}
 </section>
 <section class="sp-section sp-how" aria-labelledby="sp-how">
-  <h2 id="sp-how" class="ovk-titled">${sectionIcon('members')}What a space can do</h2>
+  <h2 id="sp-how" class="ovk-titled">${sectionIcon('members')}<span class="sp-heading-label">What a space can do</span></h2>
   <div class="sp-how-grid">
     <div><i class="ovg-fill" data-ov-icon="enter" aria-hidden="true"></i><h3>Sign in with OpenVibe</h3><p>Visitors sign in with their OpenVibe account and approve what the space may do, once.</p></div>
     <div><i class="ovg-fill" data-ov-icon="list" aria-hidden="true"></i><h3>Shared lists</h3><p>Guestbooks, polls, leaderboards: things visitors add, under their name, that everyone can read.</p></div>
@@ -140,7 +140,7 @@ const handedOver = (from, prompt) => (prompt && from === 'codes'
 function newPage({ viewer, templates, csrf, error, prompt, aiOn, buildsLeft, pick = null, from = null, agentOn = false, builder = '' }) {
     const picked = pick ? `<section class="sp-pick" style="--tpl:${esc(pick.accent)}" aria-labelledby="sp-pick-h">
   <span class="sp-template-icon"><i class="ovg-fill" data-ov-icon="${esc(pick.icon)}" aria-hidden="true"></i></span>
-  <div class="sp-pick-text"><p class="eyebrow">The template you picked</p><h2 id="sp-pick-h" class="ovk-titled">${sectionIcon('grid')}${esc(pick.name)}</h2><p>${esc(pick.description)}</p></div>
+  <div class="sp-pick-text"><p class="eyebrow">The template you picked</p><h2 id="sp-pick-h" class="ovk-titled">${sectionIcon('grid')}<span class="sp-heading-label">${esc(pick.name)}</span></h2><p>${esc(pick.description)}</p></div>
   <form method="post" action="/spaces/new"><input type="hidden" name="csrf" value="${esc(csrf)}"><input type="hidden" name="template" value="${esc(pick.id)}"><button class="sp-btn">Start from ${esc(pick.name)}</button></form>
 </section>` : '';
     const body = `<div class="sp-wrap">
@@ -157,7 +157,7 @@ function newPage({ viewer, templates, csrf, error, prompt, aiOn, buildsLeft, pic
     <div class="sp-go-row"><button class="sp-btn sp-go"${prompt ? ' autofocus' : ''}><i class="ovg-fill" data-ov-icon="wand" aria-hidden="true"></i> <span data-sp-go>Build it</span></button>
       <span class="sp-muted">${aiOn || agentOn ? `${Number(buildsLeft)} builds left today. You can change everything after.` : 'Building here is not available right now: Codes or a template still work.'}</span></div>
   </form>
-  <h2 class="ovk-titled sp-subtitle">${sectionIcon('grid')}Or start from a template</h2>
+  <h2 class="ovk-titled sp-subtitle">${sectionIcon('grid')}<span class="sp-heading-label">Or start from a template</span></h2>
   ${templateCards(templates, { viewer, csrf, compact: true })}
 </div>
 <script>(function () { var go = document.querySelector('[data-sp-go]'); var say = function () { var c = document.querySelector('input[name=builder]:checked'); if (go) go.textContent = c && c.value === 'codes' ? 'Continue in Codes' : 'Build it'; }; document.querySelectorAll('input[name=builder]').forEach(function (r) { r.addEventListener('change', say); }); say(); })();
@@ -182,7 +182,7 @@ function roomCard(room, { aiOn = true } = {}) {
             : row('AI builds', 'Not available here right now', ''),
     ].join('');
     return `<section class="sp-room" aria-labelledby="sp-room-title">
-    <h2 id="sp-room-title" class="ovk-titled sp-room-title">${sectionIcon('gauge')}Your limits</h2>
+    <h2 id="sp-room-title" class="ovk-titled sp-room-title">${sectionIcon('gauge')}<span class="sp-heading-label">Your limits</span></h2>
     <dl class="sp-room-list">${rows}</dl>
     <p class="sp-muted">${room.standing ? `Your standing: <b>${esc(room.standing)}</b>. ` : ''}The number of spaces you may have grows with your standing on OpenVibe. AI builds are the same for everyone and start again each day at midnight UTC.</p>
   </section>`;
@@ -251,7 +251,7 @@ function spacePage({ viewer, space, owner, url, csrf, forkedFrom, canFork = fals
         : takenDown ? `<p class="sp-flash">This space is unavailable: OpenVibe.Space staff took it down after a report.</p>`
         : withdrawn ? `<p class="sp-flash">This space is not online right now.</p>`
         : `<p class="sp-flash">This space is a draft: only its maker can open it, in the editor.</p>`}
-  <h2 class="ovk-titled sp-subtitle">${sectionIcon('members')}What it can do when you sign in</h2>
+  <h2 class="ovk-titled sp-subtitle">${sectionIcon('members')}<span class="sp-heading-label">What it can do when you sign in</span></h2>
   ${capList(caps(space)) || '<p class="sp-muted">Nothing: it does not use your account.</p>'}
 </div>`;
     return page({
@@ -363,10 +363,10 @@ function editorPage({ space, files, csrf, canPublish, url, aiOn, buildsLeft, tem
       <details class="sp-ed-fnlog" id="ed-fnlog" hidden><summary><i class="ovg-fill" data-ov-icon="terminal" aria-hidden="true"></i> Function log <span class="sp-muted" id="ed-fnlog-last"></span></summary><ol id="ed-fnlog-list"></ol></details>${proposalsHtml(proposals)}${schedulesHtml(schedules)}${memoryHtml(memory)}${versionsHtml(versions)}
     </section>
   </div>
-  <div class="sp-ed-building" id="ed-building" hidden><div><i class="ovg-fill" data-ov-icon="busy" data-ovg="busy" aria-hidden="true"></i><h2 id="ed-building-title" class="ovk-titled">${sectionIcon('grid')}OpenVibe AI is building…</h2><p id="ed-building-text"></p><p class="sp-muted">This usually takes under a minute or two. You can leave and come back.</p></div></div>
+  <div class="sp-ed-building" id="ed-building" hidden><div><i class="ovg-fill" data-ov-icon="busy" data-ovg="busy" aria-hidden="true"></i><h2 id="ed-building-title" class="ovk-titled">${sectionIcon('grid')}<span class="sp-heading-label">OpenVibe AI is building…</span></h2><p id="ed-building-text"></p><p class="sp-muted">This usually takes under a minute or two. You can leave and come back.</p></div></div>
   <dialog class="sp-ed-dialog" id="ed-dialog">
     <form method="dialog" id="ed-settings-form">
-      <h2 class="ovk-titled">${sectionIcon('grid')}Settings</h2>
+      <h2 class="ovk-titled">${sectionIcon('grid')}<span class="sp-heading-label">Settings</span></h2>
       <label>Name<input name="name" maxlength="40" required></label>
       <label>Description<textarea name="description" rows="2" maxlength="400" placeholder="What it does, for the gallery"></textarea></label>
       <label>Its AI's instructions<textarea name="instructions" rows="4" maxlength="4000" placeholder="Who the space's AI is and how it answers (used by OV.ai.ask)"></textarea></label>
@@ -412,7 +412,7 @@ function editorPage({ space, files, csrf, canPublish, url, aiOn, buildsLeft, tem
 function guestPage({ templates, error, prompt, aiOn, pick = null, from = null }) {
     const picked = pick ? `<section class="sp-pick" style="--tpl:${esc(pick.accent)}" aria-labelledby="sp-pick-h">
   <span class="sp-template-icon"><i class="ovg-fill" data-ov-icon="${esc(pick.icon)}" aria-hidden="true"></i></span>
-  <div class="sp-pick-text"><p class="eyebrow">The template you picked</p><h2 id="sp-pick-h" class="ovk-titled">${sectionIcon('grid')}${esc(pick.name)}</h2><p>${esc(pick.description)}</p></div>
+  <div class="sp-pick-text"><p class="eyebrow">The template you picked</p><h2 id="sp-pick-h" class="ovk-titled">${sectionIcon('grid')}<span class="sp-heading-label">${esc(pick.name)}</span></h2><p>${esc(pick.description)}</p></div>
   <form method="post" action="/spaces/guest"><input type="hidden" name="template" value="${esc(pick.id)}"><button class="sp-btn">Start from ${esc(pick.name)}</button></form>
 </section>` : '';
     const cards = templates.map((t) => `<div class="sp-template" style="--tpl:${esc(t.accent)}">
@@ -431,7 +431,7 @@ function guestPage({ templates, error, prompt, aiOn, pick = null, from = null })
     <div class="sp-row"><button class="sp-btn" ${aiOn ? '' : 'disabled'}${prompt && aiOn ? ' autofocus' : ''}><i class="ovg-fill" data-ov-icon="wand" aria-hidden="true"></i> Build it</button>
       <span class="sp-muted">${aiOn ? 'It takes about a minute; you can change everything after.' : 'OpenVibe AI is not available right now; start from a template instead.'}</span></div>
   </form>
-  <h2 class="ovk-titled sp-subtitle">${sectionIcon('grid')}Or start from a template</h2>
+  <h2 class="ovk-titled sp-subtitle">${sectionIcon('grid')}<span class="sp-heading-label">Or start from a template</span></h2>
   <div class="sp-templates is-compact">${cards}</div>
 </div>`;
     return page({ title: 'Make a site', path: '/spaces/guest', robots: 'noindex,nofollow', body });
