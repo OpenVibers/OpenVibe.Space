@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const h = require('openvibe-shared/browser-harness');
+require('./helpers/chrome').needChrome('heading-labels-stay-centred-chrome');
 const { BUILTIN_THEMES } = require('openvibe-shared/builtin-themes');
 const { start } = require('./helpers/heading-fixture');
 

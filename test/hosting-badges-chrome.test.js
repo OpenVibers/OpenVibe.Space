@@ -9,9 +9,9 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 
-let h, themes;
-try { h = require('openvibe-shared/browser-harness'); themes = require('openvibe-shared/builtin-themes').BUILTIN_THEMES; } catch { h = null; }
-if (process.env.OV_SKIP_BROWSER === '1' || !h || !h.findChrome()) { console.log('hosting-badges-chrome: skipped'); process.exit(0); }
+const h = require('openvibe-shared/browser-harness');
+const themes = require('openvibe-shared/builtin-themes').BUILTIN_THEMES;
+require('./helpers/chrome').needChrome('hosting-badges-chrome');
 
 const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'hosting.css'), 'utf8');
 assert.ok(!/(?:^|[;{\s])color:\s*var\(--hd-(ok|warn|bad)\)/m.test(css), 'no words in the hosting status fill colours');
