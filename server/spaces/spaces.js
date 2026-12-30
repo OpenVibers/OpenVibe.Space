@@ -153,8 +153,14 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, blob
         if (need === 'own' && !owner) throw isOwner(viewer, space) || space.site_id ? new ApiError(403, 'space.not_owner', 'only the space\'s maker can change it') : notFound;
         if (need === 'read' && !owner) {
             // A space from before sharing has no row: it falls back to "published is anyone's, a draft is the maker's".
-            const row = sharing ? await sharing.shareOf(space.id).catch(() => null) : null;
-            const allowed = row ? await sharing.canView(viewer, space.id).catch(() => false) : Boolean(space.site_id);
+            // A lookup that failed is not "no row" (that would publish a space shared with specific people) and not
+            // "not on the list" (that would offer a member Ask for access): the read is refused until it can be answered.
+            const unanswered = (err) => {
+                log.warn('[Spaces] share check:', (err && err.message) || err);
+                return new ApiError(503, 'space.sharing_unavailable', 'who can see this space cannot be checked right now; try again in a minute');
+            };
+            const row = sharing ? await sharing.shareOf(space.id).catch((err) => { throw unanswered(err); }) : null;
+            const allowed = row ? await sharing.canView(viewer, space.id).catch((err) => { throw unanswered(err); }) : Boolean(space.site_id);
             if (!allowed) throw notFound;
         }
         return { space, owner };
