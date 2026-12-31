@@ -5,13 +5,13 @@
 // danger word at 4.5:1 or better against its own tint over the theme's card.
 const assert = require('assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const http = require('http');
 
 const h = require('openvibe-shared/browser-harness');
 const themes = require('openvibe-shared/builtin-themes').BUILTIN_THEMES;
-require('./helpers/chrome').needChrome('hosting-badges-chrome');
+const chrome = require('./helpers/chrome');
+chrome.needChrome('hosting-badges-chrome');
 
 const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'hosting.css'), 'utf8');
 assert.ok(!/(?:^|[;{\s])color:\s*var\(--hd-(ok|warn|bad)\)/m.test(css), 'no words in the hosting status fill colours');
@@ -39,8 +39,7 @@ const measure = `(() => {
 
 (async () => {
     await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'space-badges-'));
-    const browser = await h.launch({ tmpDir: tmp });
+    const browser = await chrome.start();
     try {
         const p = await h.openPage(browser, await browser.newContext(), { width: 800, height: 600 });
         const low = []; let worst = 99, n = 0;
@@ -55,5 +54,5 @@ const measure = `(() => {
         }
         assert.deepStrictEqual(low, [], `hosting words under 4.5:1:\n${low.slice(0, 30).join('\n')}`);
         console.log(`hosting-badges-chrome: ${n} badges and danger words on ${themes.length} themes, ${worst}:1 or better`);
-    } finally { await browser.close(); server.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+    } finally { await browser.close(); server.close(); }
 })().catch((e) => { console.error(e); process.exit(1); });
