@@ -8,7 +8,7 @@
   "domain": "openvibe.space",
   "contracts": "openvibe-contracts v0.521.0",
   "sdk": "openvibe-sdk v0.266.0",
-  "shared": "openvibe-shared v4.586.0",
+  "shared": "openvibe-shared v4.588.0",
   "capabilities": [
     "space.site.manage",
     "space.site.config",
@@ -44,7 +44,7 @@
   "packages": [
     "openvibe-contracts v0.521.0",
     "openvibe-sdk v0.266.0",
-    "openvibe-shared v4.586.0"
+    "openvibe-shared v4.588.0"
   ],
   "updated": "2026-12-31"
 }
