@@ -46,7 +46,8 @@
 /* Gallery cards */
 .sp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
 .sp-card { display: flex; flex-direction: column; border: 1px solid var(--border, #2c3d5c); border-radius: 16px; background: var(--bg-secondary, #101828); overflow: hidden; transition: transform .15s, border-color .15s; }
-.sp-card:hover { transform: translateY(-2px); border-color: var(--accent, #60a5fa); }
+.sp-card:hover { border-color: var(--accent, #60a5fa); }
+html:not([data-ov-motion="off"]) .sp-card:hover { transform: translateY(calc(-2px * var(--ov-move, 1))); }
 .sp-card-main { flex: 1; padding: 16px 16px 10px; color: inherit; text-decoration: none; display: block; }
 .sp-card h3 { margin: 8px 0 6px; font-size: 1.08rem; }
 .sp-card p { margin: 0; color: var(--text-secondary, #9fb0c8); font-size: 0.92rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -61,10 +62,10 @@
 .sp-search { display: flex; gap: 8px; flex-wrap: wrap; }
 .sp-search input, .sp-search select { border: 1px solid var(--border, #2c3d5c); background: var(--bg-primary, #0b1220); color: inherit; border-radius: 10px; padding: 8px 12px; font: inherit; min-width: 0; }
 .sp-search input { width: min(260px, 60vw); }
+.sp-search input, .sp-search select, .sp-search button, .sp-gallery-first .sp-make-secondary .sp-btn, .sp-section .sp-templates .sp-btn, .sp-wrap .sp-actions .sp-btn { min-height: 44px; box-sizing: border-box; }
 /* A phone (12-09, UI note #381: the search box measured 242 x 37 px, Sort and Search 39 px): every control in the form is
    a 44 px target, and the box takes its own row with Sort and Search under it. */
 @media (pointer: coarse) {
-    .sp-search input, .sp-search select, .sp-search button { min-height: 44px; box-sizing: border-box; }
     .sp-search input { flex: 1 1 100%; width: auto; }
 }
 
@@ -75,7 +76,7 @@
 .sp-template h3 { margin: 4px 0 0; font-size: 1.05rem; }
 .sp-template p { margin: 0 0 8px; color: var(--text-secondary, #9fb0c8); font-size: 0.9rem; flex: 1; }
 .sp-template form { margin: 0; }
-.sp-template-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 18px; color: #fff; background: var(--tpl); }
+.sp-template-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 18px; color: #fff; background: color-mix(in srgb, var(--tpl) 90%, #000); }
 /* The template picked on openvibe.website, leading /spaces/new: one press from a new space. */
 .sp-pick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; margin: 0 0 22px; padding: 18px; border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--tpl) 55%, var(--border, #2c3d5c)); background: linear-gradient(120deg, color-mix(in srgb, var(--tpl) 18%, var(--bg-secondary, #101828)), var(--bg-secondary, #101828) 70%); }
