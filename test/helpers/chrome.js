@@ -20,10 +20,21 @@ function needChrome(name) {
     process.exit(0);
 }
 
-/** Headless Chrome in a temporary profile; every host but this machine fails to resolve. close() removes the profile. */
+/**
+ * Headless Chrome in a temporary profile; every host but this machine fails to resolve. close() removes the profile,
+ * and so does a start that fails: nothing answers a launch that threw, so the directory is removed before the error
+ * goes out, or it sits in os.tmpdir() until the machine cleans it up.
+ */
 async function start() {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'space-chrome-'));
-    const b = await h.launch({ tmpDir, args: ['--no-proxy-server', '--disable-dev-shm-usage', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'] });
+    let b;
+    try {
+        b = await h.launch({ tmpDir, args: ['--no-proxy-server', '--disable-dev-shm-usage', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'] });
+    } catch (e) {
+        // The launch error is the one worth reporting; a directory that will not go is not.
+        try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch { /* the launch error stands */ }
+        throw e;
+    }
     const close = b.close;
     b.close = async () => { await close(); fs.rmSync(tmpDir, { recursive: true, force: true }); };
     return b;
