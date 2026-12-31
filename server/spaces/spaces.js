@@ -142,6 +142,15 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, blob
 
     const isOwner = (viewer, space) => Boolean(viewer && viewer.kind === 'user' && viewer.subject === space.owner_subject);
     /**
+     * A share lookup that failed is not "no row" (that would publish a space shared with specific people) and not
+     * "not on the list" (that would offer a member Ask for access): the read is refused until it can be answered.
+     * load() and the space page's own second look at the row (spaces/pages.js) both answer with this one 503.
+     */
+    const sharingUnavailable = (err) => {
+        log.warn('[Spaces] share check:', (err && err.message) || err);
+        return new ApiError(503, 'space.sharing_unavailable', 'who can see this space cannot be checked right now; try again in a minute');
+    };
+    /**
      * read: the owner and staff, or whoever the space's share row admits (Everyone, the link, the
      * people on its list); a draft is Only me until its maker shares it. own: the owner or staff.
      */
@@ -153,14 +162,8 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, blob
         if (need === 'own' && !owner) throw isOwner(viewer, space) || space.site_id ? new ApiError(403, 'space.not_owner', 'only the space\'s maker can change it') : notFound;
         if (need === 'read' && !owner) {
             // A space from before sharing has no row: it falls back to "published is anyone's, a draft is the maker's".
-            // A lookup that failed is not "no row" (that would publish a space shared with specific people) and not
-            // "not on the list" (that would offer a member Ask for access): the read is refused until it can be answered.
-            const unanswered = (err) => {
-                log.warn('[Spaces] share check:', (err && err.message) || err);
-                return new ApiError(503, 'space.sharing_unavailable', 'who can see this space cannot be checked right now; try again in a minute');
-            };
-            const row = sharing ? await sharing.shareOf(space.id).catch((err) => { throw unanswered(err); }) : null;
-            const allowed = row ? await sharing.canView(viewer, space.id).catch((err) => { throw unanswered(err); }) : Boolean(space.site_id);
+            const row = sharing ? await sharing.shareOf(space.id).catch((err) => { throw sharingUnavailable(err); }) : null;
+            const allowed = row ? await sharing.canView(viewer, space.id).catch((err) => { throw sharingUnavailable(err); }) : Boolean(space.site_id);
             if (!allowed) throw notFound;
         }
         return { space, owner };
@@ -797,7 +800,7 @@ function createSpaces({ store, config, projects, sites, deploys, takedowns, blob
         CAPABILITIES, isSpaceId, get, getBySlug, forSite, load, isOwner, files, create, saveFiles, updateSettings, publication, canFork, fork, versions, restoreVersion, versionFiles,
         proposeFiles, proposals, applyProposal, discardProposal,
         startBuild, finishBuild, failBuild, spend, used, roomOf, canPublish, publish, unpublish, publishedFiles, remove, gallery, galleryFeed, peopleFeed, mine, hostnameOf, urlOf,
-        personOf, capsOf, checkFiles, DAY, spacesProject,
+        personOf, capsOf, checkFiles, DAY, spacesProject, sharingUnavailable,
         // The person's one agent (plan 2026-10-22 §Z stage Z1)
         ownedOf, mineOf, viewerOf, setAgentTask, setAgentState, setAgentStep, agentRunning,
         askPublish, publishRequest, decidePublish,

@@ -1,7 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const h = require('openvibe-shared/browser-harness');
-require('./helpers/chrome').needChrome('heading-labels-stay-centred-chrome');
+const chrome = require('./helpers/chrome');
+chrome.needChrome('heading-labels-stay-centred-chrome');
 const { BUILTIN_THEMES } = require('openvibe-shared/builtin-themes');
 const { start } = require('./helpers/heading-fixture');
 
@@ -9,7 +10,7 @@ const { start } = require('./helpers/heading-fixture');
     const fixture = await start();
     let browser;
     try {
-        browser = await h.launch({});
+        browser = await chrome.start();
         for (const width of [390, 1280]) for (const theme of ['dark', 'light']) {
             const context = await browser.newContext();
             const page = await h.openPage(browser, context, { width, height: 900 });
