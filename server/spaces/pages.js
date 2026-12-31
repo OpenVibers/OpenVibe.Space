@@ -331,7 +331,9 @@ function createSpacesPages(ctx) {
             // A space shared with specific people answers with the gate, never its name, description or files.
             if (err.status === 404 && ctx.sharing) {
                 const space = await spaces.getBySlug(req.params.slug);
-                const row = space ? await ctx.sharing.shareOf(space.id).catch(() => null) : null;
+                // The second look can fail too (the first one succeeded a moment ago): that is not "no row", and a
+                // plain 404 would say the space is gone. It answers with the same 503 load() gives (spaces.js).
+                const row = space ? await ctx.sharing.shareOf(space.id).catch((err) => { throw spaces.sharingUnavailable(err); }) : null;
                 if (row && row.audience === 'people') {
                     return html(res, 404, render.sharedGate({ id: space.id, signedInAs: req.viewer && req.viewer.user && req.viewer.user.username ? req.viewer.user.username : null,
                         signInUrl: `/auth/login?next=${encodeURIComponent(req.originalUrl)}` }));
